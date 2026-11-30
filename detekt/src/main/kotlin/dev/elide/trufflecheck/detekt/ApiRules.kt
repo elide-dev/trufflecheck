@@ -206,6 +206,9 @@ class TruffleBytecodeSwitch(config: Config) : TruffleRule(config, "bytecodeswitc
     super.visitNamedFunction(function)
     analyze(function) {
       if (function.symbol.annotations.contains(BYTECODE_SWITCH)) return
+      // Boundaries never compile, and fully exploded loops are unrolled, never dispatched (TR-LOOP-EXPLOSION).
+      if (function.symbol.annotations.contains(Truffle.BOUNDARY)) return
+      if (explodeKind(function).let { it != null && it != "MERGE_EXPLODE" }) return
       val opcodes = mutableSetOf<String>()
       var dispatch = false
       fun bytecode(subject: KtExpression?): Boolean {

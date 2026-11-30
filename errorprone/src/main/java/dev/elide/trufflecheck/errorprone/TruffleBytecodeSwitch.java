@@ -26,7 +26,9 @@ import javax.inject.Inject;
 /**
  * A hand-written bytecode dispatch loop (a switch over an element of a {@code @CompilationFinal}
  * array, inside a loop) without {@code @HostCompilerDirectives.BytecodeInterpreterSwitch}: host
- * compilation then doesn't optimize the interpreter's dispatch for the native image.
+ * compilation then doesn't optimize the interpreter's dispatch for the native image. {@code
+ * @TruffleBoundary} methods and fully exploded ({@code @ExplodeLoop} other than {@code
+ * MERGE_EXPLODE}) loops aren't dispatch loops.
  */
 @BugPattern(
     name = "TruffleBytecodeSwitch",
@@ -49,6 +51,13 @@ public final class TruffleBytecodeSwitch extends TruffleChecker implements BugCh
   public Description matchMethod(MethodTree tree, VisitorState state) {
     var symbol = ASTHelpers.getSymbol(tree);
     if (symbol == null || tree.getBody() == null || ASTHelpers.hasAnnotation(symbol, SWITCH, state)) {
+      return Description.NO_MATCH;
+    }
+    // Boundaries never compile, and fully exploded loops are unrolled by partial evaluation, never
+    // dispatched; only MERGE_EXPLODE keeps a dispatch loop (TR-LOOP-EXPLOSION).
+    var explode = Truffle.explodeKind(symbol);
+    if (ASTHelpers.hasAnnotation(symbol, Truffle.BOUNDARY, state)
+        || (explode != null && !explode.equals("MERGE_EXPLODE"))) {
       return Description.NO_MATCH;
     }
     // Locals loaded from @CompilationFinal arrays (int op = code[bci];), and switches over either.

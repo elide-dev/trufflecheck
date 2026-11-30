@@ -53,6 +53,7 @@ internal object Truffle {
   val EXPORT_MESSAGE = id("com.oracle.truffle.api.library.ExportMessage")
   val SPECIALIZATION = id("com.oracle.truffle.api.dsl.Specialization")
   val FALLBACK = id("com.oracle.truffle.api.dsl.Fallback")
+  val EXPLODE_LOOP = id("com.oracle.truffle.api.nodes.ExplodeLoop")
   val SYNCHRONIZED = id("kotlin.jvm.Synchronized")
   val THROWABLE = id("java.lang.Throwable")
   val KOTLIN_THROWABLE = id("kotlin.Throwable")
@@ -244,6 +245,14 @@ internal fun KaSession.inSlowPathHandler(element: KtElement): Boolean {
     parent = parent.parent
   }
   return false
+}
+
+/** The `@ExplodeLoop` kind of a function (`FULL_UNROLL` when omitted), or null without one. */
+internal fun KaSession.explodeKind(function: KtNamedFunction?): String? {
+  val annotation = function?.symbol?.annotations?.get(Truffle.EXPLODE_LOOP)?.firstOrNull() ?: return null
+  val kind = annotation.arguments.firstOrNull { it.name.asString() == "kind" }?.expression ?: return "FULL_UNROLL"
+  return (kind as? org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue.EnumEntryValue)
+    ?.callableId?.callableName?.asString() ?: "FULL_UNROLL"
 }
 
 /** Whether a statement before [element], in any enclosing block up to the function, satisfies [test]. */
