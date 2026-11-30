@@ -230,6 +230,7 @@ being silently ignored.
 | `TruffleCallWithoutLocation` | `calllocation` | | | |
 | `TruffleRestrictedApi` | `restricted` | | | |
 | `TruffleRuntimeInitConstant` | `layoutinit` | | | |
+| `TruffleBuildTimeMutableStatic` | `mutablestatic` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -302,6 +303,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleFieldUpdaterConstant`](#trufflefieldupdaterconstant) | 🟠 Warning | Java, Kotlin |
 | [`TruffleRestrictedApi`](#trufflerestrictedapi) | 🟠 Warning | Java, Kotlin |
 | [`TruffleRuntimeInitConstant`](#truffleruntimeinitconstant) | 🟠 Warning | Java, Kotlin |
+| [`TruffleBuildTimeMutableStatic`](#trufflebuildtimemutablestatic) | 🟠 Warning | Java, Kotlin |
 | **[API hygiene](#api-hygiene)** | | |
 | [`TruffleHostInterop`](#trufflehostinterop) | 🔴 Error | Java, Kotlin |
 | [`TruffleStackfulException`](#trufflestackfulexception) | 🔴 Error | Java, Kotlin |
@@ -678,6 +680,29 @@ initialized holder, against 28 ms initialized at build time.
 **How to fix it.** Initialize the holder class at build time (`--initialize-at-build-time=…` in
 `native-image.properties`), and keep its static initializer free of build-host state (see
 `TruffleHostValueInImageHeap`).
+
+---
+
+#### `TruffleBuildTimeMutableStatic`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Active only when the policy says which classes initialize at build time (`classinit.native-image` or
+`classinit.buildtime`).
+
+**When it applies.** A class that Native Image initializes at build time has static fields.
+
+**What goes wrong.** A static field is mutable state: non-final (a Kotlin static `var`), or final but holding a
+mutable collection (a concrete collection type, or a `new` collection; Kotlin `MutableCollection`/`MutableMap`) or an
+`Atomic*` (the `mutablestatic` list). A static `ThreadLocal` is [`TruffleStaticContextState`](#trufflestaticcontextstate)'s
+finding.
+
+**Why it matters.** The static initializer runs on the build machine and its result is frozen into the image heap.
+That state is then shared by every context and every run of the image, and whatever it held at build time ships.
+
+**How to fix it.** Make it immutable (`List.of`, `Map.of`, unmodifiable views), keep the state in the context
+(`ContextLocal` or the context object), or initialize the class at run time. A field kept mutable on purpose takes a
+`mutablestatic.marker` annotation. Arrays aren't reported: most static arrays are lookup tables.
 
 ### API hygiene
 

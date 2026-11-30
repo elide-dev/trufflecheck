@@ -417,3 +417,43 @@ class TruffleRuntimeInitConstant(config: Config) : TruffleRule(config, "layoutin
     }
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleBuildTimeMutableStatic
+
+/**
+ * Mutable static state in a class initialized at build time (#17): a static `var`, or a static `val` holding a
+ * mutable collection (`MutableCollection`/`MutableMap`) or a `mutablestatic` type (`Atomic*`), unless
+ * marked with a `mutablestatic.marker` annotation.
+ */
+class TruffleBuildTimeMutableStatic(config: Config) : TruffleRule(config, "mutablestatic"), RequiresAnalysisApi {
+  private val types = policy.owners("mutablestatic").filterNot { it.endsWith(".*") }
+  private val packages = policy.owners("mutablestatic").filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }.toSet()
+  private val markers = policy.list("mutablestatic.marker")
+  private val mutableCollection = ClassId.topLevel(FqName("kotlin.collections.MutableCollection"))
+  private val mutableMap = ClassId.topLevel(FqName("kotlin.collections.MutableMap"))
+
+  override fun visitProperty(property: org.jetbrains.kotlin.psi.KtProperty) {
+    super.visitProperty(property)
+    if (!isStaticProperty(property) || property.hasModifier(KtTokens.CONST_KEYWORD)) return
+    val owner =
+      if (property.isTopLevel) facade(property.containingKtFile)
+      else property.getStrictParentOfType<KtClassOrObject>()?.let(::binaryName) ?: return
+    if (!policy.initializedAtBuildTime(owner)) return
+    analyze(property) {
+      val symbol = property.symbol as? org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol ?: return
+      if (annotationsOf(symbol).any { it.classId?.asSingleFqName()?.asString() in markers }) return
+      val type = symbol.returnType
+      val classId = (type as? KaClassType)?.classId
+      val detail =
+        when {
+          property.isVar -> "is a mutable static"
+          classId != null && (classId.packageFqName.asString() in packages || types.any { isSubtype(type, classId(it)) }) ->
+            "holds an instance of ${classId.shortClassName}"
+          isSubtype(type, mutableCollection) || isSubtype(type, mutableMap) -> "holds a mutable collection"
+          else -> return
+        }
+      report(property, "'${property.name}' $detail.")
+    }
+  }
+}
