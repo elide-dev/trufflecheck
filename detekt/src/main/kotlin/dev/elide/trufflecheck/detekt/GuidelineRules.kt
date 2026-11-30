@@ -7,6 +7,7 @@ package dev.elide.trufflecheck.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.RequiresAnalysisApi
+import dev.elide.trufflecheck.Policy
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue
@@ -172,5 +173,35 @@ class TruffleInteropSizeNarrowing(config: Config) : TruffleRule(config, "interop
       val type = findClass(owner)?.defaultType ?: return
       if (isSubtype(type, interop)) report(qualified, "'$name' is narrowed with $conversion().")
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleSystemPropertyOption
+
+/**
+ * In language packages (`sysprop.scope`, defaulting to `language.scope`), a system property or environment read stored
+ * in a static: a top-level, `object` or companion property's initializer or an `object`'s `init` block, or an
+ * assignment to such a property (TR-ENV-OPTIONS).
+ */
+class TruffleSystemPropertyOption(config: Config) : TruffleRule(config, "sysprop"), RequiresAnalysisApi {
+  private val calls = Calls(policy, "sysprop")
+  private val scope = policy.scope("sysprop")
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    if (scope.isEmpty() || !Policy.inPackages(expression.containingKtFile.packageFqName.asString(), scope)) return
+    analyze(expression) {
+      if (!calls.matches(this, expression)) return
+      if (!inStaticInitializer(expression) && !assignedToStatic(expression)) return
+      report(expression, "'${expression.calleeExpression?.text}' is read into a static.")
+    }
+  }
+
+  private fun KaSession.assignedToStatic(expression: KtCallExpression): Boolean {
+    val assignment = expression.outermost().parent as? org.jetbrains.kotlin.psi.KtBinaryExpression ?: return false
+    if (assignment.operationToken != KtTokens.EQ || assignment.right != expression.outermost()) return false
+    val property = propertyOf(assignment.left)?.psi as? org.jetbrains.kotlin.psi.KtProperty ?: return false
+    return isStaticProperty(property)
   }
 }

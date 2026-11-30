@@ -21,7 +21,7 @@ the entry says so.
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
-  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`
+  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
 
 ## Node trees
@@ -683,6 +683,32 @@ if (start < 0 || count < 0 || (long) start + count > size) { … }
 ```
 
 Upstream: [`TR-INTEROP-ARRAY-SIZE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-foreign-sizes-and-centralize-trait-selection--tr-interop-array-size)
+
+### `TruffleSystemPropertyOption`
+
+*Warning · Java, Kotlin.*
+
+Active only when `language.scope` (or `sysprop.scope`) lists the language packages.
+
+**When it applies.** A language exposes a setting callers choose when creating a context.
+
+**What goes wrong.** It's read from a system property or environment variable into a static field or a static
+initializer.
+
+**Why it matters.** The option descriptors don't show it, and every context gets the same value.
+
+**How to fix it.** Declare an `OptionKey`, return the generated descriptors, and read `env.getOptions().get(key)`
+into context state.
+
+```java
+static final boolean STRICT = Boolean.getBoolean("example.StrictInput");          // bad
+
+@Option(help = "…", category = OptionCategory.USER, stability = OptionStability.STABLE)
+static final OptionKey<Boolean> StrictInput = new OptionKey<>(false);              // good
+… new LanguageState(env, env.getOptions().get(StrictInput)) …
+```
+
+Upstream: [`TR-ENV-OPTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#read-user-configuration-through-declared-language-options--tr-env-options)
 
 ## Kotlin only
 

@@ -346,3 +346,33 @@ internal fun inInitializerOf(element: KtElement, owner: KtClassOrObject?): Boole
   }
   return false
 }
+
+/** Properties evaluated once per class: `object`/companion members and top-level properties. */
+internal fun isStaticProperty(property: org.jetbrains.kotlin.psi.KtProperty): Boolean {
+  if (property.isLocal) return false
+  if (property.isTopLevel) return true
+  val holder = property.getStrictParentOfType<KtClassOrObject>()
+  return holder is KtObjectDeclaration && !holder.isObjectLiteral()
+}
+
+/**
+ * Whether [element] runs during static initialization: in the initializer of a top-level, `object` or companion
+ * property, or in an `object`'s `init` block (not inside a function, accessor or lambda).
+ */
+internal fun inStaticInitializer(element: KtElement): Boolean {
+  var current = element.parent
+  while (current != null) {
+    when (current) {
+      is org.jetbrains.kotlin.psi.KtFunction, is KtPropertyAccessor, is org.jetbrains.kotlin.psi.KtLambdaExpression ->
+        return false
+      is org.jetbrains.kotlin.psi.KtProperty -> if (!current.isLocal) return isStaticProperty(current)
+      is org.jetbrains.kotlin.psi.KtAnonymousInitializer -> {
+        val holder = current.getStrictParentOfType<KtClassOrObject>()
+        return holder is KtObjectDeclaration && !holder.isObjectLiteral()
+      }
+      is KtClassOrObject -> return false
+    }
+    current = current.parent
+  }
+  return false
+}

@@ -36,6 +36,7 @@
 -Xep:TruffleBytecodeSwitch:WARN
 -Xep:TruffleExecuteNamedHelper:WARN
 -Xep:TruffleInteropSizeNarrowing:WARN
+-Xep:TruffleSystemPropertyOption:WARN
 -Xep:NullAway:ERROR
 -XepOpt:NullAway:OnlyNullMarked=true
 -XepOpt:NullAway:JSpecifyMode=true

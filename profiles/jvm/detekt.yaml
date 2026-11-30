@@ -278,3 +278,5 @@ Truffle:
     active: true
   TruffleInteropSizeNarrowing:
     active: true
+  TruffleSystemPropertyOption:
+    active: true

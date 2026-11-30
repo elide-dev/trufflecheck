@@ -226,6 +226,7 @@ being silently ignored.
 | `TruffleInlinedNodeTarget` | `inlinetarget` | | | |
 | `TruffleExecuteNamedHelper` | `executehelper` | | | |
 | `TruffleInteropSizeNarrowing` | `interopsize` | | | |
+| `TruffleSystemPropertyOption` | `sysprop` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -305,6 +306,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleLegacyProfile`](#trufflelegacyprofile) | 🟠 Warning | Java, Kotlin |
 | [`TruffleExecuteNamedHelper`](#truffleexecutenamedhelper) | 🟠 Warning | Java, Kotlin |
 | [`TruffleInteropSizeNarrowing`](#truffleinteropsizenarrowing) | 🟠 Warning | Java, Kotlin |
+| [`TruffleSystemPropertyOption`](#trufflesystempropertyoption) | 🟠 Warning | Java, Kotlin |
 | **[Kotlin only](#kotlin-only)** | | |
 | [`TruffleKotlinNodeHazards`](#trufflekotlinnodehazards) | 🔴 Error | Kotlin |
 | [`TruffleAnalysisError`](#truffleanalysiserror) | 🔴 Error | Kotlin |
@@ -704,6 +706,29 @@ before the bounds check wraps the size and changes which ranges are accepted.
 conversion (`Math.toIntExact`) only at an API that needs an `int`.
 
 Upstream: [`TR-INTEROP-ARRAY-SIZE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-foreign-sizes-and-centralize-trait-selection--tr-interop-array-size)
+
+---
+
+#### `TruffleSystemPropertyOption`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Active only when `language.scope` (or `sysprop.scope`) lists the project's language packages.
+
+**When it applies.** A language exposes a setting that callers choose when they create a context.
+
+**What goes wrong.** The setting is read from a system property or the environment (`System.getProperty`, `getenv`,
+`Boolean.getBoolean`, `Integer.getInteger`, `Long.getLong`) into a static: in a static initializer, or assigned to a
+static field.
+
+**Why it matters.** Callers can't discover the setting through the language's option descriptors, and two contexts
+can't choose different values. Under build-time initialization the build machine's value is frozen in as well.
+
+**How to fix it.** Declare an `OptionKey` with `@Option`, return the generated descriptors from
+`getOptionDescriptors()`, and read the typed value from `Env.getOptions()` into context-owned state. The calls are the
+`sysprop` policy list.
+
+Upstream: [`TR-ENV-OPTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#read-user-configuration-through-declared-language-options--tr-env-options)
 
 ### Kotlin only
 
