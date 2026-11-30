@@ -121,11 +121,36 @@ maven.install(
     artifacts = ["dev.elide:trufflecheck-errorprone:" + TRUFFLECHECK],
     repositories = ["https://maven.elide.dev", "https://repo1.maven.org/maven2"],
 )
-
-# BUILD: a plugin without a processor class is how JavaBuilder's Error Prone is reached.
-java_plugin(name = "trufflecheck", deps = ["@maven//:dev_elide_trufflecheck_errorprone"])
-# Then list ":trufflecheck" in `plugins` and add -Xep:Truffle…:ERROR flags to `javacopts`.
 ```
+
+```starlark
+# bazel/trufflecheck/BUILD. A plugin without a processor class is how JavaBuilder's Error Prone is reached.
+java_plugin(
+    name = "trufflecheck",
+    deps = ["@maven//:dev_elide_trufflecheck_errorprone"],
+    # javac runs sandboxed or remotely: the policy file, and every list or directory it names, must be action inputs.
+    data = glob(["*.properties", "classinit/**"]),
+    visibility = ["//visibility:public"],
+)
+
+# A Java target.
+java_library(
+    name = "lang",
+    srcs = glob(["src/main/java/**/*.java"]),
+    plugins = ["//bazel/trufflecheck"],
+    javacopts = [
+        "-Xep:TruffleNodeChildren:ERROR",
+        "-Xep:TruffleMissingBoundary:ERROR",
+        # Relative to the execroot, where JavaBuilder runs; paths inside the policy are relative to the policy file.
+        "-XepOpt:Trufflecheck:Policy=bazel/trufflecheck/trufflecheck.properties",
+        # Single keys can also be passed directly, without a file.
+        "-XepOpt:Trufflecheck:hostinterop.scope=com.example.mylang",
+    ],
+)
+```
+
+A `classinit.native-image` directory outside `bazel/trufflecheck` must also be in `data`, or the rule that reads it
+sees nothing. The flags from [`errorprone.args`](profiles/jvm/errorprone.args) go into `javacopts` the same way.
 
 </details>
 
@@ -627,6 +652,11 @@ The shared settings live under [`profiles/`](profiles).
 - [`detekt.yaml`](profiles/jvm/detekt.yaml): bug-finding rules only, with no style or naming rules. `CouldBeSequence`
   is off, since sequences add calls that partial evaluation can't devirtualize.
 - [`cpd.args`](profiles/jvm/cpd.args): PMD copy-paste detection.
+
+> [!WARNING]
+> The profile turns many checks on at `WARN`, including Error Prone's opt-in checks. Under `-Werror` (common in Bazel
+> `javacopts`) every one of those becomes an error. Either drop or switch to `:OFF` the `:WARN` lines you aren't ready
+> to enforce, or keep `-Werror` off for the pass that runs the profile.
 
 > [!TIP]
 > For Kotlin node modules, also consider kotlinc's `-Xno-param-assertions -Xno-call-assertions
