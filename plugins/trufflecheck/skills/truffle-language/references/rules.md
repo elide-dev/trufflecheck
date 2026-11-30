@@ -17,7 +17,7 @@ the entry says so.
 - [Compilation and deoptimization](#compilation-and-deoptimization): `TruffleCompilationFinalDimensions`,
   `TruffleCompilationFinalWrite`, `TruffleMissingBoundary`, `TruffleSkippedException`, `TruffleDeoptLoop`,
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
-  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`
+  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TrufflePeConstantQueryIgnored`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
@@ -415,6 +415,28 @@ method annotated `@HostCompilerDirectives.BytecodeInterpreterSwitch`.
 **Fix.** Annotate the dispatch method. The rule recognizes the loop by shape, so an unusual dispatch loop may not
 be flagged. A switch in a `@TruffleBoundary` method, or in a fully exploded loop (`@ExplodeLoop` other than
 `MERGE_EXPLODE`, which partial evaluation unrolls into straight-line code), isn't dispatch and isn't reported.
+
+### `TrufflePeConstantQueryIgnored`
+
+*Error · Java, Kotlin.*
+
+**When it applies.** Code relies on a value folding during partial evaluation (an operation kind, an index).
+
+**What goes wrong.** `CompilerDirectives.isPartialEvaluationConstant(value)` is used as a statement, its result
+discarded.
+
+**Why it matters.** The directive is a query, not an assertion: ignoring its answer establishes nothing, and the code
+quietly compiles generically when the value doesn't fold.
+
+**How to fix it.** Assert with `CompilerAsserts.partialEvaluationConstant(value)` where compilation requires the
+value to fold, or branch on the query's result.
+
+```java
+CompilerDirectives.isPartialEvaluationConstant(fieldKind);   // bad: result discarded
+CompilerAsserts.partialEvaluationConstant(fieldKind);        // good: compilation fails if it doesn't fold
+```
+
+Upstream: [`TR-PE-ASSERTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#assert-required-partial-evaluation-constants-instead-of-ignoring-a-query--tr-pe-assertions)
 
 ## Native Image
 

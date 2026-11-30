@@ -26,3 +26,4 @@ dev.elide.trufflecheck.errorprone.TruffleSlowPathInline
 dev.elide.trufflecheck.errorprone.TruffleBytecodeSwitch
 dev.elide.trufflecheck.errorprone.TruffleFieldUpdaterConstant
 dev.elide.trufflecheck.errorprone.TruffleDeclaredType
+dev.elide.trufflecheck.errorprone.TrufflePeConstantQueryIgnored

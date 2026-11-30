@@ -88,6 +88,7 @@ public final class Policy {
       "TruffleDslSuppressions", "suppressions",
       "TruffleLegacyProfile", "legacyprofile",
       "TruffleKotlinNodeHazards", "kotlinnode",
+      "TrufflePeConstantQueryIgnored", "peconstant",
     };
     for (int i = 0; i < pairs.length; i += 2) PREFIXES.put(pairs[i], pairs[i + 1]);
   }

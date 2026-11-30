@@ -222,6 +222,7 @@ being silently ignored.
 | `TruffleBoundaryExceptionPolicy` | `boundaryexception` | | | |
 | `TruffleSlowPathInline` | `slowpath` | | | |
 | `TruffleBytecodeSwitch` | `bytecodeswitch` | | | |
+| `TrufflePeConstantQueryIgnored` | `peconstant` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -284,6 +285,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleBoundaryExceptionPolicy`](#truffleboundaryexceptionpolicy) | 🔵 Suggestion | Java, Kotlin |
 | [`TruffleSlowPathInline`](#truffleslowpathinline) | 🔵 Suggestion | Java, Kotlin |
 | [`TruffleBytecodeSwitch`](#trufflebytecodeswitch) | 🔵 Suggestion | Java, Kotlin |
+| [`TrufflePeConstantQueryIgnored`](#trufflepeconstantqueryignored) | 🔴 Error | Java, Kotlin |
 | **[Native Image](#native-image)** | | |
 | [`TruffleHostValueInImageHeap`](#trufflehostvalueinimageheap) | 🔴 Error | Java, Kotlin |
 | [`TruffleStaticContextState`](#trufflestaticcontextstate) | 🔴 Error | Java, Kotlin |
@@ -496,6 +498,26 @@ A loop that switches over elements of a `@CompilationFinal` array, without
 `@HostCompilerDirectives.BytecodeInterpreterSwitch`. Host compilation optimizes annotated dispatch loops for the native
 image. `@TruffleBoundary` methods and fully exploded loops (`@ExplodeLoop` other than `MERGE_EXPLODE`) aren't dispatch
 loops and aren't reported.
+
+---
+
+#### `TrufflePeConstantQueryIgnored`
+
+🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** Code relies on a value folding to a constant during partial evaluation: an operation kind, an
+index, metadata.
+
+**What goes wrong.** `CompilerDirectives.isPartialEvaluationConstant(value)` is called as a statement and its result
+discarded, as if it asserted or requested constancy.
+
+**Why it matters.** The directive only asks whether the compiler sees a constant. Ignoring the answer establishes
+nothing, so the code silently compiles to a generic path when the value doesn't fold.
+
+**How to fix it.** Use `CompilerAsserts.partialEvaluationConstant(value)` where compilation requires the value to
+fold (it fails compilation otherwise), and make the owning metadata foldable first. Or branch on the query's result.
+
+Upstream: [`TR-PE-ASSERTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#assert-required-partial-evaluation-constants-instead-of-ignoring-a-query--tr-pe-assertions)
 
 ### Native Image
 
