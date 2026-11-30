@@ -8,28 +8,31 @@ package dev.elide.trufflecheck.errorprone;
 import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.util.ASTHelpers;
+import com.sun.source.tree.ArrayAccessTree;
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
-import com.sun.source.tree.ArrayAccessTree;
-import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.IdentifierTree;
-import com.sun.source.tree.MemberSelectTree;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import java.util.Set;
 import java.util.function.Predicate;
+import javax.lang.model.element.Modifier;
 
 /** Truffle API names and the shared notion of "code partial evaluation may reach". */
 final class Truffle {
@@ -363,6 +366,46 @@ final class Truffle {
       if (tree instanceof ClassTree type) return ASTHelpers.getSymbol(type) == owner;
     }
     return false;
+  }
+
+  /**
+   * The class whose static initializer evaluates {@code path}, or null. Anonymous classes created
+   * during static initialization run their initializers then too; their methods don't.
+   */
+  static Symbol.ClassSymbol staticInitOwner(TreePath path) {
+    for (var parent = path.getParentPath(); parent != null; parent = parent.getParentPath()) {
+      var tree = parent.getLeaf();
+      if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) return null;
+      if (tree instanceof MethodTree) return null;
+      if (tree instanceof VariableTree variable) {
+        var symbol = ASTHelpers.getSymbol(variable);
+        if (symbol != null
+            && symbol.getKind().isField()
+            && symbol.getModifiers().contains(Modifier.STATIC)) {
+          return enclosingNamed(parent);
+        }
+      }
+      if (tree instanceof BlockTree block
+          && block.isStatic()
+          && parent.getParentPath().getLeaf() instanceof ClassTree) {
+        return enclosingNamed(parent);
+      }
+      if (tree instanceof ClassTree type) {
+        var symbol = ASTHelpers.getSymbol(type);
+        if (symbol == null || !symbol.isAnonymous()) return null;
+      }
+    }
+    return null;
+  }
+
+  private static Symbol.ClassSymbol enclosingNamed(TreePath path) {
+    for (var parent = path; parent != null; parent = parent.getParentPath()) {
+      if (parent.getLeaf() instanceof ClassTree type) {
+        var symbol = ASTHelpers.getSymbol(type);
+        if (symbol != null && !symbol.isAnonymous()) return symbol;
+      }
+    }
+    return null;
   }
 
   /** The binary name of a class symbol. */

@@ -61,13 +61,7 @@ private val EXPLODE = top("com.oracle.truffle.api.nodes.ExplodeLoop")
 private fun KaSession.isVirtualFrame(type: KaType?): Boolean =
   type != null && type.isSubtypeOf(VIRTUAL_FRAME) && !type.isSubtypeOf(MATERIALIZED_FRAME)
 
-/** Properties evaluated once per class: `object`/companion members and top-level properties. */
-private fun isStatic(property: KtProperty): Boolean {
-  if (property.isLocal) return false
-  if (property.isTopLevel) return true
-  return property.getStrictParentOfType<KtClassOrObject>() is KtObjectDeclaration &&
-    property.getStrictParentOfType<KtObjectLiteralExpression>() == null
-}
+private fun isStatic(property: KtProperty): Boolean = isStaticProperty(property)
 
 private fun KaSession.isInvalidate(statement: KtExpression?): Boolean =
   isDirectiveCall(statement, Truffle.DIRECTIVES, "transferToInterpreterAndInvalidate")

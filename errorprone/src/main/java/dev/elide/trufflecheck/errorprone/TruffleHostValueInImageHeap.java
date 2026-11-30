@@ -12,22 +12,18 @@ import com.google.errorprone.bugpatterns.BugChecker;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.matchers.Matcher;
 import com.google.errorprone.util.ASTHelpers;
-import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
-import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.api.JavacTrees;
 import com.sun.tools.javac.code.Symbol;
 import javax.inject.Inject;
-import javax.lang.model.element.Modifier;
 
 /**
  * Build-host state sealed into the image heap: a {@code hostvalue} call or construction evaluated
@@ -70,7 +66,7 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
   }
 
   private Description check(ExpressionTree tree, Symbol.MethodSymbol target, VisitorState state) {
-    var owner = staticInitOwner(state.getPath());
+    var owner = Truffle.staticInitOwner(state.getPath());
     if (owner == null || !policy.initializedAtBuildTime(Truffle.binaryName(owner))) {
       return Description.NO_MATCH;
     }
@@ -90,46 +86,6 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
   /** A {@code hostvalue} call or construction not excused by {@code hostvalue.allow}. */
   private boolean hostValue(ExpressionTree tree, VisitorState state) {
     return calls.matches(tree, state) && !allow.matches(tree, state);
-  }
-
-  /**
-   * The class whose static initializer evaluates {@code path}, or null. Anonymous classes created
-   * during static initialization run their initializers then too; their methods don't.
-   */
-  private static Symbol.ClassSymbol staticInitOwner(TreePath path) {
-    for (var parent = path.getParentPath(); parent != null; parent = parent.getParentPath()) {
-      var tree = parent.getLeaf();
-      if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) return null;
-      if (tree instanceof MethodTree) return null;
-      if (tree instanceof VariableTree variable) {
-        var symbol = ASTHelpers.getSymbol(variable);
-        if (symbol != null
-            && symbol.getKind().isField()
-            && symbol.getModifiers().contains(Modifier.STATIC)) {
-          return enclosingNamed(parent);
-        }
-      }
-      if (tree instanceof BlockTree block
-          && block.isStatic()
-          && parent.getParentPath().getLeaf() instanceof ClassTree) {
-        return enclosingNamed(parent);
-      }
-      if (tree instanceof ClassTree type) {
-        var symbol = ASTHelpers.getSymbol(type);
-        if (symbol == null || !symbol.isAnonymous()) return null;
-      }
-    }
-    return null;
-  }
-
-  private static Symbol.ClassSymbol enclosingNamed(TreePath path) {
-    for (var parent = path; parent != null; parent = parent.getParentPath()) {
-      if (parent.getLeaf() instanceof ClassTree type) {
-        var symbol = ASTHelpers.getSymbol(type);
-        if (symbol != null && !symbol.isAnonymous()) return symbol;
-      }
-    }
-    return null;
   }
 
   /** The first host-value call in {@code target}'s body, when declared in this file. */
