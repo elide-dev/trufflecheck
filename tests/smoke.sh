@@ -132,6 +132,12 @@ run_errorprone() {
     failed=1
     return
   fi
+  # A policy key the run reads must not be reported as unknown; only a variant with an expect-log may warn.
+  if [[ ! -f "$base/expect-log" ]] && grep -F 'is not one trufflecheck reads' "$out/log"; then
+    echo "FAIL $label: policy warns about a key it reads"
+    failed=1
+    return
+  fi
   compare "$label" "$out/want" "$out/got"
 }
 run_errorprone "$tests" "$tests/policy.properties" "error prone"
