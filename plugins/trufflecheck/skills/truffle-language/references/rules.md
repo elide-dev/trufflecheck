@@ -204,8 +204,10 @@ private Object slowLookup(String key) { return table.get(key); }
 **Why.** Graal never handles these in compiled code: throwing one always deoptimizes and invalidates, and catching
 it doesn't help.
 
-**Fix.** Throw a guest error (a subclass of `AbstractTruffleException`), use a `ControlFlowException` for control
-flow, or `transferToInterpreter` first when it really is an internal error.
+**Fix.** For a failure guest input can cause, throw the language's guest error (a subclass of
+`AbstractTruffleException`); use a `ControlFlowException` for control flow, or `transferToInterpreter` first when it
+really is an internal error. `SlowPathException` and `UnexpectedResultException` aren't reported: they deoptimize
+too, but on purpose, as the re-specialization handoff and the typed execute/read protocol.
 
 ### `TruffleDeoptLoop`
 

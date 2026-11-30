@@ -334,7 +334,8 @@ The image build fails when blocklisted methods are reachable from runtime-compil
 Throwing `IllegalArgumentException`, `IllegalStateException`, `ArithmeticException`, `IndexOutOfBoundsException`,
 `ClassCastException` and the like in compiled code, including through Kotlin's `require`, `check` and `error`. Graal
 never handles these in compiled code: throwing one always deoptimizes and invalidates. Throw a guest error
-(`AbstractTruffleException`), or transfer to the interpreter first.
+(`AbstractTruffleException`), or transfer to the interpreter first. `SlowPathException` and `UnexpectedResultException`,
+Truffle's deliberate re-specialization and typed-read handoffs, aren't reported.
 
 ---
 
