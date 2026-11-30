@@ -1,3 +1,5 @@
 Truffle:
   TruffleCallWithoutLocation:
     active: true
+  TruffleMutableNodeField:
+    active: true
