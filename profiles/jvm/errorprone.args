@@ -34,6 +34,7 @@
 -Xep:TruffleBoundaryExceptionPolicy:WARN
 -Xep:TruffleSlowPathInline:WARN
 -Xep:TruffleBytecodeSwitch:WARN
+-Xep:TruffleExecuteNamedHelper:WARN
 -Xep:NullAway:ERROR
 -XepOpt:NullAway:OnlyNullMarked=true
 -XepOpt:NullAway:JSpecifyMode=true

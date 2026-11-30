@@ -21,7 +21,7 @@ the entry says so.
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
-  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`
+  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
 
 ## Node trees
@@ -639,6 +639,28 @@ size.
 
 **Fix.** Take the profile as a `@Cached Inlined*Profile` parameter of the specialization, with a `@Bind Node`
 parameter to pass as the inlining target. Profile fields in hand-written (non-DSL) nodes aren't flagged.
+
+### `TruffleExecuteNamedHelper`
+
+*Warning · Java, Kotlin.*
+
+**When it applies.** A DSL node (one declaring `@Specialization` or `@Fallback`) has helper methods.
+
+**What goes wrong.** A specialization, or an overridable helper with a body, is named `execute…`.
+
+**Why it matters.** The DSL takes `execute*` methods for execute entry points; a generated override can route the
+helper through specialization dispatch instead of running its body.
+
+**How to fix it.** Use non-execute names for helpers and specializations (`doValue`, `incrementValue`).
+
+```java
+@Specialization
+protected int doValue(int value) { return executeHelper(value); }
+protected int executeHelper(int value) { return value + 1; }      // bad: can dispatch back through doValue
+protected int incrementValue(int value) { return value + 1; }     // good
+```
+
+Upstream: [`TR-DSL-EXECUTE-ENTRIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-ordinary-helpers-separate-from-dsl-execute-entries--tr-dsl-execute-entries)
 
 ## Kotlin only
 
