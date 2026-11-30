@@ -29,3 +29,4 @@ dev.elide.trufflecheck.errorprone.TruffleDeclaredType
 dev.elide.trufflecheck.errorprone.TrufflePeConstantQueryIgnored
 dev.elide.trufflecheck.errorprone.TruffleInlinedNodeTarget
 dev.elide.trufflecheck.errorprone.TruffleExecuteNamedHelper
+dev.elide.trufflecheck.errorprone.TruffleInteropSizeNarrowing

@@ -225,6 +225,7 @@ being silently ignored.
 | `TrufflePeConstantQueryIgnored` | `peconstant` | | | |
 | `TruffleInlinedNodeTarget` | `inlinetarget` | | | |
 | `TruffleExecuteNamedHelper` | `executehelper` | | | |
+| `TruffleInteropSizeNarrowing` | `interopsize` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -303,6 +304,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleDslSuppressions`](#truffledslsuppressions) | 🔴 Error | Java, Kotlin |
 | [`TruffleLegacyProfile`](#trufflelegacyprofile) | 🟠 Warning | Java, Kotlin |
 | [`TruffleExecuteNamedHelper`](#truffleexecutenamedhelper) | 🟠 Warning | Java, Kotlin |
+| [`TruffleInteropSizeNarrowing`](#truffleinteropsizenarrowing) | 🟠 Warning | Java, Kotlin |
 | **[Kotlin only](#kotlin-only)** | | |
 | [`TruffleKotlinNodeHazards`](#trufflekotlinnodehazards) | 🔴 Error | Kotlin |
 | [`TruffleAnalysisError`](#truffleanalysiserror) | 🔴 Error | Kotlin |
@@ -683,6 +685,25 @@ generated override can route the helper through specialization dispatch instead 
 `execute*` for the entry points the DSL generates.
 
 Upstream: [`TR-DSL-EXECUTE-ENTRIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-ordinary-helpers-separate-from-dsl-execute-entries--tr-dsl-execute-entries)
+
+---
+
+#### `TruffleInteropSizeNarrowing`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** Code checks a range against a foreign array, buffer or hash through `InteropLibrary`.
+
+**What goes wrong.** `getArraySize`, `getBufferSize` or `getHashSize` is narrowed straight to `int` (or a smaller
+type): `(int) arrays.getArraySize(receiver)`, `.toInt()` in Kotlin.
+
+**Why it matters.** These sizes are `long`, and a valid foreign object can exceed the guest's `int` length. Narrowing
+before the bounds check wraps the size and changes which ranges are accepted.
+
+**How to fix it.** Keep the size and index arithmetic in `long` for validation; apply a guest-specific cap or checked
+conversion (`Math.toIntExact`) only at an API that needs an `int`.
+
+Upstream: [`TR-INTEROP-ARRAY-SIZE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-foreign-sizes-and-centralize-trait-selection--tr-interop-array-size)
 
 ### Kotlin only
 
