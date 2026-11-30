@@ -52,3 +52,21 @@ Every default, including the call lists behind each rule, is in `policy.properti
 `<prefix>` is the rule's policy key prefix (for example `stackful.exclude`); the rule's name also works
 (`TruffleStackfulException.exclude`). The README has the full rule-to-prefix table. A misspelled key is reported on
 standard error rather than ignored silently.
+
+## Truffle DSL warnings
+
+The Truffle DSL annotation processor reports its own findings as compiler warnings: guards that need `@Idempotent`
+or `@NonIdempotent`, a missing `limit`, sharing and inlining of `@Cached` values, `neverDefault`, non-static
+specializations, and assumptions that reach `@Fallback`. trufflecheck doesn't repeat them, and an analysis pass that
+runs Error Prone with annotation processing off (`-proc:none`, compiling against already generated sources) never sees
+them. A normal build shows them but usually scrolls past.
+
+To make them count:
+
+1. Keep (or add) one compile of the language sources with the DSL processor on: `truffle-dsl-processor` on the
+   annotation processor path, no `-proc:none`, and `-Xmaxwarns` high enough that javac doesn't truncate the list.
+2. Either promote its warnings to errors (`-Werror` on that compile only), or collect the `warning:` lines it prints
+   into the same baseline-and-ratchet file as the trufflecheck findings, so new ones fail the check and old ones are
+   burned down.
+3. Suppress a reviewed warning with its specific `truffle-*` key (`@SuppressWarnings("truffle-sharing")`, …), never
+   with `"truffle"` or `"all"`, which `TruffleDslSuppressions` reports.

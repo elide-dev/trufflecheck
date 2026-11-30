@@ -2,6 +2,14 @@
 # Base: Error Prone's default-error and default-warning checks stay enabled. Below: trufflecheck rules,
 # NullAway, opt-in checks turned on (WARN), then default checks turned OFF as style noise.
 # Any check not named here keeps its Error Prone 2.51.0 default state.
+#
+# Truffle DSL warnings (guards needing @Idempotent/@NonIdempotent, a missing `limit`, @Cached sharing and inlining,
+# neverDefault, non-static specializations, assumptions reaching @Fallback) come from the DSL annotation processor,
+# not from these checks. An analysis pass compiled with -proc:none against generated sources never sees them. Run one
+# compile with the processor on (truffle-dsl-processor on the processor path, no -proc:none, -Xmaxwarns high enough to
+# keep them all), and either promote its warnings with -Werror on that compile or collect the `warning:` lines into
+# the same baseline as these findings. Suppress a reviewed one with its specific truffle-* key (TruffleDslSuppressions
+# rejects blanket "truffle" and "all"). See the skill's references/setup.md.
 -XepDisableWarningsInGeneratedCode
 -XepExcludedPaths:.*/(generated|third_party)/.*
 -Xep:TruffleStackfulException:ERROR
