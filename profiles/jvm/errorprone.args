@@ -37,6 +37,8 @@
 -Xep:TruffleExecuteNamedHelper:WARN
 -Xep:TruffleInteropSizeNarrowing:WARN
 -Xep:TruffleSystemPropertyOption:WARN
+# Opt-in (see the README): enable with -Xep:TruffleCallWithoutLocation:WARN.
+-Xep:TruffleCallWithoutLocation:OFF
 -Xep:NullAway:ERROR
 -XepOpt:NullAway:OnlyNullMarked=true
 -XepOpt:NullAway:JSpecifyMode=true

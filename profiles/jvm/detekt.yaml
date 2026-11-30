@@ -280,3 +280,6 @@ Truffle:
     active: true
   TruffleSystemPropertyOption:
     active: true
+  TruffleCallWithoutLocation:
+    # Opt-in (see the README).
+    active: false

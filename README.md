@@ -227,6 +227,7 @@ being silently ignored.
 | `TruffleExecuteNamedHelper` | `executehelper` | | | |
 | `TruffleInteropSizeNarrowing` | `interopsize` | | | |
 | `TruffleSystemPropertyOption` | `sysprop` | | | |
+| `TruffleCallWithoutLocation` | `calllocation` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -289,6 +290,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleBoundaryExceptionPolicy`](#truffleboundaryexceptionpolicy) | 🔵 Suggestion | Java, Kotlin |
 | [`TruffleSlowPathInline`](#truffleslowpathinline) | 🔵 Suggestion | Java, Kotlin |
 | [`TruffleBytecodeSwitch`](#trufflebytecodeswitch) | 🔵 Suggestion | Java, Kotlin |
+| [`TruffleCallWithoutLocation`](#trufflecallwithoutlocation) | 🔵 Suggestion (opt-in) | Java, Kotlin |
 | [`TrufflePeConstantQueryIgnored`](#trufflepeconstantqueryignored) | 🔴 Error | Java, Kotlin |
 | [`TruffleInlinedNodeTarget`](#truffleinlinednodetarget) | 🔴 Error | Java, Kotlin |
 | **[Native Image](#native-image)** | | |
@@ -506,6 +508,25 @@ A loop that switches over elements of a `@CompilationFinal` array, without
 `@HostCompilerDirectives.BytecodeInterpreterSwitch`. Host compilation optimizes annotated dispatch loops for the native
 image. `@TruffleBoundary` methods and fully exploded loops (`@ExplodeLoop` other than `MERGE_EXPLODE`) aren't dispatch
 loops and aren't reported.
+
+---
+
+#### `TruffleCallWithoutLocation`
+
+🔵 **Suggestion (opt-in)** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Off in the profiles; enable it with `-Xep:TruffleCallWithoutLocation:WARN` or `active: true`.
+
+**When it applies.** Code outside compiled code (a boundary, a slow path, an uncached path) calls a `CallTarget`
+while a node is in scope: `this` in a node's instance method, or a `Node` parameter.
+
+**What goes wrong.** It calls `target.call(arguments…)`, the overload without a node.
+
+**Why it matters.** The runtime doesn't learn which node made the call, so stack traces, source locations and the
+node the callee sees as current are wrong, and a guest exception can carry the wrong location.
+
+**How to fix it.** Pass the node: `target.call(node, arguments…)`. Static helpers with no node in scope aren't
+reported. In compiled code, `TruffleUncachedOnFastPath` reports the call instead.
 
 ---
 

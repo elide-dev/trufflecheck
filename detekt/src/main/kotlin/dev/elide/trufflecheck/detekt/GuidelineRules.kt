@@ -205,3 +205,40 @@ class TruffleSystemPropertyOption(config: Config) : TruffleRule(config, "sysprop
     return isStaticProperty(property)
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleCallWithoutLocation
+
+/**
+ * `CallTarget.call(vararg args)` outside compiled code where a node is in scope (`this` in a node's member function, or
+ * a `Node` parameter): the overload without a node gives the callee the wrong location (#20).
+ */
+class TruffleCallWithoutLocation(config: Config) : TruffleRule(config, "calllocation"), RequiresAnalysisApi {
+  private val callTarget = ClassId.topLevel(FqName("com.oracle.truffle.api.CallTarget"))
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    if (expression.calleeExpression?.text != "call") return
+    analyze(expression) {
+      val resolved = call(expression) as? KaFunctionCall<*> ?: return
+      val symbol = resolved.partiallyAppliedSymbol.symbol as? org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
+        ?: return
+      if (symbol.valueParameters.size != 1 || !symbol.valueParameters[0].isVararg) return
+      val owner = symbol.callableId?.classId?.let { findClass(it) }?.defaultType ?: return
+      if (!isSubtype(owner, callTarget)) return
+      val location = location(expression) ?: return
+      if (inPartialEvaluation(expression)) return
+      report(expression, "Pass '$location' as the call's location: target.call($location, …).")
+    }
+  }
+
+  private fun KaSession.location(expression: KtCallExpression): String? {
+    val function = expression.getStrictParentOfType<KtNamedFunction>() ?: return null
+    val owner = function.getStrictParentOfType<KtClassOrObject>()
+    val companion = owner is org.jetbrains.kotlin.psi.KtObjectDeclaration
+    if (!companion && (function.parent as? org.jetbrains.kotlin.psi.KtClassBody)?.parent == owner && extendsNode(owner)) {
+      return "this"
+    }
+    return function.valueParameters.firstOrNull { isNode(it.symbol.returnType) }?.name
+  }
+}
