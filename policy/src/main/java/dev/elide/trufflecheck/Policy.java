@@ -28,7 +28,12 @@ import java.util.regex.Pattern;
  * its own properties file, named (in order of precedence) by the checker's own option ({@code
  * -XepOpt:Trufflecheck:Policy=<path>} for Error Prone, {@code policy: <path>} for detekt), by the
  * {@code trufflecheck.policy} system property, or by the {@code TRUFFLECHECK_POLICY} environment
- * variable. Overlay keys replace defaults wholesale; {@code <key>+} appends to a default list.
+ * variable. Overlay keys replace defaults wholesale; {@code <key>+} appends to a default list. Keys
+ * passed directly ({@code -XepOpt:Trufflecheck:<key>=<value>} for Error Prone) apply over the overlay.
+ *
+ * <p>Keys are named by each rule's short prefix ({@code hostinterop.exclude}); the rule's name works
+ * as an alias for its prefix ({@code TruffleHostInterop.exclude}). An unknown key is reported on
+ * standard error, since it would otherwise be silently ignored.
  *
  * <p>Native Image class-init lists are named by {@code classinit.buildtime} and {@code
  * classinit.runtime}: paths relative to the overlay file, one class or package prefix per line.
@@ -48,6 +53,52 @@ public final class Policy {
 
   private static final String DEFAULTS = "/META-INF/trufflecheck/policy.properties";
   private static final Map<String, Policy> CACHE = new ConcurrentHashMap<>();
+
+  /** Rule name to policy key prefix. Every rule's keys start with its prefix. */
+  private static final Map<String, String> PREFIXES = new java.util.LinkedHashMap<>();
+
+  static {
+    String[] pairs = {
+      "TruffleNodeChildren", "children",
+      "TruffleChildWriteWithoutInsert", "insert",
+      "TruffleChildrenLoop", "loop",
+      "TruffleNonConstantNodeState", "nodestate",
+      "TruffleCompilationFinalDimensions", "compilationfinal",
+      "TruffleCompilationFinalWrite", "cfwrite",
+      "TruffleMissingBoundary", "boundary",
+      "TruffleSkippedException", "skipped",
+      "TruffleDeoptLoop", "deopt",
+      "TruffleGenericCatch", "catch",
+      "TruffleFrameEscape", "frame",
+      "TruffleGuestLoop", "guestloop",
+      "TruffleFastPathRecursion", "recursion",
+      "TruffleUncachedOnFastPath", "uncached",
+      "TruffleBoundaryExceptionPolicy", "boundaryexception",
+      "TruffleSlowPathInline", "slowpath",
+      "TruffleBytecodeSwitch", "bytecodeswitch",
+      "TruffleHostValueInImageHeap", "hostvalue",
+      "TruffleStaticContextState", "contextstate",
+      "TruffleBlockingInNode", "blocking",
+      "TruffleFieldUpdaterConstant", "updater",
+      "TruffleHostInterop", "hostinterop",
+      "TruffleStackfulException", "stackful",
+      "TruffleForbiddenCollection", "collections",
+      "TruffleDeclaredType", "declaredtypes",
+      "TruffleDeprecatedApi", "deprecated",
+      "TruffleDslSuppressions", "suppressions",
+      "TruffleLegacyProfile", "legacyprofile",
+      "TruffleKotlinNodeHazards", "kotlinnode",
+    };
+    for (int i = 0; i < pairs.length; i += 2) PREFIXES.put(pairs[i], pairs[i + 1]);
+  }
+
+  /** Key families whose members aren't listed in the defaults. */
+  private static final List<String> OPEN_PREFIXES = List.of("deprecated.hint.");
+
+  /** The rule-name to policy-prefix table ({@code TruffleHostInterop} → {@code hostinterop}). */
+  public static Map<String, String> prefixes() {
+    return java.util.Collections.unmodifiableMap(PREFIXES);
+  }
 
   /** A {@code Type#method} entry; {@code method} is {@code <init>} for constructors. */
   public record Call(String owner, String method) {
@@ -71,11 +122,22 @@ public final class Policy {
 
   /** The policy for an explicit overlay path, falling back to the system property, then env. */
   public static Policy resolve(String overlay) {
+    return resolve(overlay, Map.of());
+  }
+
+  /**
+   * The policy for an explicit overlay path (falling back to the system property, then env), with
+   * {@code overrides} (policy keys to values, {@code <key>+} appending) applied over the overlay.
+   */
+  public static Policy resolve(String overlay, Map<String, String> overrides) {
     var path = blankToNull(overlay);
     if (path == null) path = blankToNull(System.getProperty(PROPERTY));
     if (path == null) path = blankToNull(System.getenv(ENVIRONMENT));
-    var key = path == null ? "" : path;
-    return CACHE.compute(key, (k, cached) -> cached != null && cached.fresh() ? cached : load(k));
+    var file = path == null ? "" : path;
+    var sorted = new java.util.TreeMap<>(overrides);
+    var key = file + (sorted.isEmpty() ? "" : "\u0000" + sorted);
+    return CACHE.compute(
+        key, (k, cached) -> cached != null && cached.fresh() ? cached : load(file, sorted));
   }
 
   /** The policy named by the system property or environment, or the bundled defaults. */
@@ -102,7 +164,7 @@ public final class Policy {
     }
   }
 
-  private static Policy load(String overlay) {
+  private static Policy load(String overlay, Map<String, String> overrides) {
     var rules = new Properties();
     try (var stream = Policy.class.getResourceAsStream(DEFAULTS)) {
       if (stream == null) throw new IllegalStateException("Missing bundled policy: " + DEFAULTS);
@@ -110,6 +172,7 @@ public final class Policy {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+    var known = Set.copyOf(rules.stringPropertyNames());
     var inputs = new ConcurrentHashMap<Path, Long>();
     Path base = null;
     if (!overlay.isEmpty()) {
@@ -122,16 +185,12 @@ public final class Policy {
       } catch (IOException e) {
         throw new UncheckedIOException("Cannot read trufflecheck policy " + file, e);
       }
-      for (var key : extra.stringPropertyNames()) {
-        var value = extra.getProperty(key);
-        if (key.endsWith("+")) {
-          var target = key.substring(0, key.length() - 1);
-          var existing = rules.getProperty(target, "");
-          rules.setProperty(target, existing.isBlank() ? value : existing + "," + value);
-        } else {
-          rules.setProperty(key, value);
-        }
+      for (var key : new java.util.TreeSet<>(extra.stringPropertyNames())) {
+        apply(rules, known, key, extra.getProperty(key), file.toString());
       }
+    }
+    for (var entry : overrides.entrySet()) {
+      apply(rules, known, entry.getKey(), entry.getValue(), "-XepOpt:Trufflecheck:" + entry.getKey());
     }
     var buildTime = new ArrayList<>(classInit(rules.getProperty("classinit.buildtime"), base, inputs));
     var runTime = new ArrayList<>(classInit(rules.getProperty("classinit.runtime"), base, inputs));
@@ -143,6 +202,44 @@ public final class Policy {
       }
     }
     return new Policy(rules, List.copyOf(buildTime), List.copyOf(runTime), Map.copyOf(inputs));
+  }
+
+  /** Sets (or, for {@code <key>+}, appends to) a key, resolving rule-name aliases and warning on unknown keys. */
+  private static void apply(Properties rules, Set<String> known, String key, String value, String source) {
+    var append = key.endsWith("+");
+    var name = canonical(append ? key.substring(0, key.length() - 1) : key);
+    if (!known(name, known)) {
+      System.err.println(
+          "trufflecheck: policy key '" + key + "' (" + source + ") is not one trufflecheck reads; check its"
+              + " spelling against policy.properties and the rule-to-prefix table in the README.");
+    }
+    if (append) {
+      var existing = rules.getProperty(name, "");
+      rules.setProperty(name, existing.isBlank() ? value : existing + "," + value);
+    } else {
+      rules.setProperty(name, value);
+    }
+  }
+
+  /** {@code TruffleHostInterop.exclude} → {@code hostinterop.exclude}; other keys unchanged. */
+  static String canonical(String key) {
+    var end = key.indexOf('.');
+    var rule = end < 0 ? key : key.substring(0, end);
+    var prefix = PREFIXES.get(rule);
+    return prefix == null ? key : prefix + key.substring(rule.length());
+  }
+
+  private static boolean known(String key, Set<String> defaults) {
+    if (defaults.contains(key)) return true;
+    for (var open : OPEN_PREFIXES) {
+      if (key.startsWith(open)) return true;
+    }
+    for (var prefix : PREFIXES.values()) {
+      if (key.equals(prefix + ".exclude") || key.equals(prefix + ".message") || key.equals(prefix + ".scope")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static List<Path> nativeImageProperties(Path root) {

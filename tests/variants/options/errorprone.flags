@@ -1,0 +1,2 @@
+-XepOpt:Trufflecheck:hostinterop.scope=variant.guest
+-XepOpt:Trufflecheck:TruffleHostInterop.exclude=.*/Excluded[.]java

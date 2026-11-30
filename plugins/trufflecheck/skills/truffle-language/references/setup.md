@@ -44,6 +44,11 @@ The rules find the file through, in order: the checker's own option (`-XepOpt:Tr
 Prone, `policy:` under `Truffle:` for detekt), the `trufflecheck.policy` system property, then the
 `TRUFFLECHECK_POLICY` environment variable.
 
+With Error Prone, single keys can also be passed as `-XepOpt:Trufflecheck:<key>=<value>`, applied over the file;
+handy under Bazel, where the file and everything it names must otherwise be declared as the plugin's `data`.
+
 Every default, including the call lists behind each rule, is in `policy.properties` inside the policy JAR
-(`META-INF/trufflecheck/policy.properties`). Any rule can skip paths with `<rule>.exclude=<regex>`, where `<rule>`
-is the policy key prefix used in that file (for example `stackful.exclude`).
+(`META-INF/trufflecheck/policy.properties`). Any rule can skip paths with `<prefix>.exclude=<regex>`, where
+`<prefix>` is the rule's policy key prefix (for example `stackful.exclude`); the rule's name also works
+(`TruffleStackfulException.exclude`). The README has the full rule-to-prefix table. A misspelled key is reported on
+standard error rather than ignored silently.
