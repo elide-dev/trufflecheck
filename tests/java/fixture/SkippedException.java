@@ -22,7 +22,7 @@ final class SkippedException extends Node {
   int slowPath(int value) {
     if (value < 0) {
       CompilerDirectives.transferToInterpreter();
-      throw new IllegalStateException("negative"); // expect: TruffleStackfulException
+      throw new IllegalStateException("negative");
     }
     return value;
   }

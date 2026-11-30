@@ -25,7 +25,7 @@ class KSkippedException : Node() {
   fun slowPath(value: Int): Int {
     if (value < 0) {
       CompilerDirectives.transferToInterpreter()
-      throw IllegalStateException("negative") // expect: TruffleStackfulException
+      throw IllegalStateException("negative")
     }
     return value
   }

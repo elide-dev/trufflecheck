@@ -235,6 +235,12 @@ public final class Policy {
     return List.copyOf(out);
   }
 
+  /** A single value, stripped; {@code fallback} when the key is unset or blank. */
+  public String value(String key, String fallback) {
+    var value = rules.getProperty(key, "").strip();
+    return value.isEmpty() ? fallback : value;
+  }
+
   /** Packages the rule applies in; empty when unset, which leaves scoped rules inactive. */
   public Set<String> scope(String rule) {
     return list(rule + ".scope");

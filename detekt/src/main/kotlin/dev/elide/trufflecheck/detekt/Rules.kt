@@ -51,10 +51,21 @@ import org.jetbrains.kotlin.idea.references.mainReference
 // ---------------------------------------------------------------------------------------------------------------------
 // TruffleStackfulException
 
+/**
+ * Stack-capturing exceptions. Under `stackful.scope=compiled` (the default) only creations in compiled code are
+ * reported (library exceptions, Kotlin's throwing stdlib functions, and project exception types that capture a
+ * stack); under `stackful.scope=all`, library creations everywhere and project types at their declaration.
+ */
 class TruffleStackfulException(config: Config) : TruffleRule(config, "stackful"), RequiresAnalysisApi {
   private val library = policy.list("stackful.library")
   private val exempt = policy.list("stackful.exempt")
   private val throwers = policy.list("stackful.kotlin")
+  private val everywhere =
+    when (val scope = policy.value("stackful.scope", "compiled")) {
+      "compiled" -> false
+      "all" -> true
+      else -> throw IllegalStateException("trufflecheck policy: stackful.scope must be 'compiled' or 'all', not '$scope'")
+    }
 
   private fun KaSession.isLibrary(id: ClassId): Boolean =
     Policy.inPackages(id.packageFqName.asString(), library)
@@ -80,7 +91,48 @@ class TruffleStackfulException(config: Config) : TruffleRule(config, "stackful")
   private fun stacklessArguments(arguments: List<ValueArgument>, session: KaSession): Boolean =
     with(session) { arguments.size == 4 && arguments[3].getArgumentExpression()?.evaluate()?.value == false }
 
-  /** Library exception constructors, and Kotlin stdlib throwers. */
+  private fun KaSession.superclass(symbol: KaClassSymbol): KaClassSymbol? =
+    symbol.superTypes.mapNotNull { (it as? KaClassType)?.symbol as? KaClassSymbol }.firstOrNull {
+      it.classKind == org.jetbrains.kotlin.analysis.api.symbols.KaClassKind.CLASS
+    }
+
+  /** A Kotlin class directly extending a stackful library exception, without stackless delegation. */
+  private fun KaSession.declaredStackful(classOrObject: KtClassOrObject): Boolean {
+    val symbol = classOrObject.classSymbol ?: return false
+    val parent = superclass(symbol) ?: return false
+    val parentId = parent.classId ?: return false
+    if (!isLibrary(parentId) || declaresFillIn(symbol) || !stackful(parent)) return false
+    val entry = classOrObject.superTypeListEntries.filterIsInstance<KtSuperTypeCallEntry>().firstOrNull()
+    val delegations =
+      listOfNotNull(entry?.valueArguments) +
+        classOrObject.secondaryConstructors.mapNotNull { constructor ->
+          constructor.getDelegationCallOrNull()?.takeIf { it.isCallToThis.not() }?.valueArguments
+        }
+    return !(delegations.isNotEmpty() && delegations.all { stacklessArguments(it, this) })
+  }
+
+  /**
+   * Whether creating [created] captures a stack: a stackful library exception, or a project type whose chain reaches
+   * one through a Kotlin class that doesn't delegate stacklessly. Types without Kotlin source are assumed stackless.
+   */
+  private fun KaSession.captures(created: KaClassSymbol): Boolean {
+    val id = created.classId ?: return false
+    if (!stackful(created)) return false
+    if (isLibrary(id)) return true
+    var current: KaClassSymbol? = created
+    var depth = 0
+    while (current != null && depth++ < 32) {
+      val parent = superclass(current) ?: return false
+      if (parent.classId?.let { isLibrary(it) } == true) {
+        val declaration = current.psi as? KtClassOrObject ?: return false
+        return declaredStackful(declaration)
+      }
+      current = parent
+    }
+    return false
+  }
+
+  /** Exception constructors, and Kotlin stdlib throwers. */
   override fun visitCallExpression(expression: KtCallExpression) {
     super.visitCallExpression(expression)
     analyze(expression) {
@@ -89,8 +141,13 @@ class TruffleStackfulException(config: Config) : TruffleRule(config, "stackful")
         // Through the expanded type: `RuntimeException(…)` resolves via the kotlin.RuntimeException typealias.
         val created = symbol.returnType.expandedSymbol ?: return
         val id = created.classId ?: return
-        if (isLibrary(id) && stackful(created)) report(expression)
-      } else if (symbol.callableId?.asSingleFqName()?.asString() in throwers) {
+        if (everywhere) {
+          if (isLibrary(id) && stackful(created)) report(expression)
+        } else if (captures(created) && inPartialEvaluation(expression)) {
+          if (isLibrary(id)) report(expression) else report(expression, "'${id.shortClassName}' captures a stack.")
+        }
+      } else if (symbol.callableId?.asSingleFqName()?.asString() in throwers &&
+        (everywhere || inPartialEvaluation(expression))) {
         report(expression, "'${expression.calleeExpression?.text}' throws a stackful exception.")
       }
     }
@@ -102,29 +159,25 @@ class TruffleStackfulException(config: Config) : TruffleRule(config, "stackful")
       val symbol = call(expression)?.partiallyAppliedSymbol?.symbol as? KaConstructorSymbol ?: return
       val created = symbol.returnType.expandedSymbol ?: return
       val id = created.classId ?: return
-      if (isLibrary(id) && stackful(created)) report(expression)
+      if (everywhere) {
+        if (isLibrary(id) && stackful(created)) report(expression)
+      } else if (captures(created) && inPartialEvaluation(expression)) {
+        report(expression)
+      }
     }
   }
 
-  /** Project types (and anonymous objects) extending a stackful library exception. */
+  /** Object expressions extending a stackful library exception, and (under `all`) project exception types. */
   override fun visitClassOrObject(classOrObject: KtClassOrObject) {
     super.visitClassOrObject(classOrObject)
-    val entry = classOrObject.superTypeListEntries.filterIsInstance<KtSuperTypeCallEntry>().firstOrNull()
+    val literal = classOrObject is KtObjectDeclaration && classOrObject.isObjectLiteral()
+    if (!literal && !everywhere) return
     analyze(classOrObject) {
-      val symbol = classOrObject.classSymbol ?: return
-      val parent =
-        symbol.superTypes.mapNotNull { (it as? KaClassType)?.symbol as? KaClassSymbol }.firstOrNull {
-          it.classKind == org.jetbrains.kotlin.analysis.api.symbols.KaClassKind.CLASS
-        } ?: return
-      val parentId = parent.classId ?: return
-      if (!isLibrary(parentId) || declaresFillIn(symbol) || !stackful(parent)) return
-      val delegations =
-        listOfNotNull(entry?.valueArguments) +
-          classOrObject.secondaryConstructors.mapNotNull { constructor ->
-            constructor.getDelegationCallOrNull()?.takeIf { it.isCallToThis.not() }?.valueArguments
-          }
-      if (delegations.isNotEmpty() && delegations.all { stacklessArguments(it, this) }) return
-      if (classOrObject is KtObjectDeclaration && classOrObject.isObjectLiteral()) {
+      if (!declaredStackful(classOrObject)) return
+      if (literal) {
+        val expression = classOrObject.parent as? KtObjectLiteralExpression
+        if (!everywhere && (expression == null || !inPartialEvaluation(expression))) return
+        val entry = classOrObject.superTypeListEntries.filterIsInstance<KtSuperTypeCallEntry>().firstOrNull()
         report(entry ?: classOrObject)
       } else {
         report(classOrObject, "Exception type '${classOrObject.name}' captures a stack.")

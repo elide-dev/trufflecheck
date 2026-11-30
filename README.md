@@ -483,10 +483,11 @@ crossing can be suppressed on its own method. `SandboxPolicy` and `ByteSequence`
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A JDK exception created with a stack trace, a project exception type that extends one without opting out, or Kotlin's
-`require`, `check`, `error` or `TODO`. Filling in a stack trace walks the stack and is blocklisted for compiled code.
-Override `fillInStackTrace`, pass `writableStackTrace = false`, or extend a Truffle exception type. Test sources are
-excluded by default.
+In compiled code: a JDK exception created with a stack trace, a project exception type whose constructor reaches one
+without opting out, or Kotlin's `require`, `check`, `error` or `TODO`. Filling in a stack trace walks the stack and is
+blocklisted for compiled code. Override `fillInStackTrace`, pass `writableStackTrace = false`, or extend a Truffle
+exception type. Host-side code keeps its stack traces; `stackful.scope=all` reports creations everywhere and project
+exception types at their declaration, as 0.1 did. Test sources are excluded by default.
 
 ---
 
