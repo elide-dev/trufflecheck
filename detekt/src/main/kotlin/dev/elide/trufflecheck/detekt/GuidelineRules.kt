@@ -17,7 +17,9 @@ import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtBlockExpression
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
@@ -109,4 +111,37 @@ class TruffleInlinedNodeTarget(config: Config) : TruffleRule(config, "inlinetarg
   }
 
   private fun constant(value: KaAnnotationValue): Any? = (value as? KaAnnotationValue.ConstantValue)?.value?.value
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleExecuteNamedHelper
+
+/**
+ * In a DSL node (one declaring `@Specialization`/`@Fallback` functions), a `@Specialization` named `execute*`, or an
+ * overridable (`open`, or non-final `override`) helper with a body named `execute*` (TR-DSL-EXECUTE-ENTRIES).
+ */
+class TruffleExecuteNamedHelper(config: Config) : TruffleRule(config, "executehelper"), RequiresAnalysisApi {
+  override fun visitNamedFunction(function: KtNamedFunction) {
+    super.visitNamedFunction(function)
+    val name = function.name ?: return
+    if (!name.startsWith("execute")) return
+    val owner = (function.parent as? org.jetbrains.kotlin.psi.KtClassBody)?.parent as? KtClassOrObject ?: return
+    analyze(function) {
+      if (!extendsNode(owner)) return
+      val dsl = owner.declarations.filterIsInstance<KtNamedFunction>().any { isSpecialization(it) }
+      if (!dsl) return
+      if (isSpecialization(function)) {
+        report(function, "The specialization '$name' is named like an execute method.")
+        return
+      }
+      if (!function.hasBody() || function.hasModifier(KtTokens.PRIVATE_KEYWORD)) return
+      val overridable =
+        function.hasModifier(KtTokens.OPEN_KEYWORD) ||
+          (function.hasModifier(KtTokens.OVERRIDE_KEYWORD) && !function.hasModifier(KtTokens.FINAL_KEYWORD))
+      if (overridable) report(function, "'$name' is an overridable helper named like an execute method.")
+    }
+  }
+
+  private fun KaSession.isSpecialization(function: KtNamedFunction): Boolean =
+    function.symbol.annotations.let { Truffle.SPECIALIZATION in it || Truffle.FALLBACK in it }
 }

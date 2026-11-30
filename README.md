@@ -224,6 +224,7 @@ being silently ignored.
 | `TruffleBytecodeSwitch` | `bytecodeswitch` | | | |
 | `TrufflePeConstantQueryIgnored` | `peconstant` | | | |
 | `TruffleInlinedNodeTarget` | `inlinetarget` | | | |
+| `TruffleExecuteNamedHelper` | `executehelper` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -301,6 +302,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleDeprecatedApi`](#truffledeprecatedapi) | 🟠 Warning | Java, Kotlin |
 | [`TruffleDslSuppressions`](#truffledslsuppressions) | 🔴 Error | Java, Kotlin |
 | [`TruffleLegacyProfile`](#trufflelegacyprofile) | 🟠 Warning | Java, Kotlin |
+| [`TruffleExecuteNamedHelper`](#truffleexecutenamedhelper) | 🟠 Warning | Java, Kotlin |
 | **[Kotlin only](#kotlin-only)** | | |
 | [`TruffleKotlinNodeHazards`](#trufflekotlinnodehazards) | 🔴 Error | Kotlin |
 | [`TruffleAnalysisError`](#truffleanalysiserror) | 🔴 Error | Kotlin |
@@ -661,6 +663,26 @@ suppress the specific `truffle-*` key instead.
 
 A `BranchProfile`, `ConditionProfile` or similar field in a DSL node. Inlined profiles (`@Cached Inlined*Profile` with
 `@Bind Node`) live in the node's state bits, cutting footprint and image size.
+
+---
+
+#### `TruffleExecuteNamedHelper`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** A node whose dispatch the Truffle DSL generates (it declares `@Specialization` or `@Fallback`
+methods) has helper methods.
+
+**What goes wrong.** A `@Specialization` is named `execute…`, or a concrete helper that generated code can override
+(not private, static or final; in Kotlin, `open`) is named `execute…`.
+
+**Why it matters.** The DSL recognizes execute methods by their prefix and signature, not by the role you intended. A
+generated override can route the helper through specialization dispatch instead of running its body.
+
+**How to fix it.** Give helpers and specializations non-execute names (`incrementValue`, `doValue`), and keep
+`execute*` for the entry points the DSL generates.
+
+Upstream: [`TR-DSL-EXECUTE-ENTRIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-ordinary-helpers-separate-from-dsl-execute-entries--tr-dsl-execute-entries)
 
 ### Kotlin only
 

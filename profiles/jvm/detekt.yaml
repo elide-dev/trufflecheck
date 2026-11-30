@@ -274,3 +274,5 @@ Truffle:
     active: true
   TruffleInlinedNodeTarget:
     active: true
+  TruffleExecuteNamedHelper:
+    active: true
