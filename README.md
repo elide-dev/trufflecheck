@@ -14,7 +14,7 @@ as **GraalVM Native Image** (SubstrateVM) binaries.
 
 ---
 
-- **Rules:** 28 Error Prone checks for Java and a matching detekt rule set for Kotlin. They catch partial-evaluation,
+- **Rules:** 38 Error Prone checks for Java and a matching detekt rule set for Kotlin. They catch partial-evaluation,
   deoptimization and image-heap hazards that compile cleanly but break or slow down a native image.
 - **Profiles:** shared settings for Error Prone/NullAway, detekt, CPD, cargo-deny, clippy, rustfmt, Biome and tsconfig.
 
@@ -203,39 +203,51 @@ being silently ignored.
 <summary>Rule name → policy prefix</summary>
 <br>
 
-| Rule | Prefix | | Rule | Prefix |
-| :--- | :--- | --- | :--- | :--- |
-| `TruffleNodeChildren` | `children` | | `TruffleHostValueInImageHeap` | `hostvalue` |
-| `TruffleChildWriteWithoutInsert` | `insert` | | `TruffleStaticContextState` | `contextstate` |
-| `TruffleChildrenLoop` | `loop` | | `TruffleBlockingInNode` | `blocking` |
-| `TruffleNonConstantNodeState` | `nodestate` | | `TruffleFieldUpdaterConstant` | `updater` |
-| `TruffleCompilationFinalDimensions` | `compilationfinal` | | `TruffleHostInterop` | `hostinterop` |
-| `TruffleCompilationFinalWrite` | `cfwrite` | | `TruffleStackfulException` | `stackful` |
-| `TruffleMissingBoundary` | `boundary` | | `TruffleForbiddenCollection` | `collections` |
-| `TruffleSkippedException` | `skipped` | | `TruffleDeclaredType` | `declaredtypes` |
-| `TruffleDeoptLoop` | `deopt` | | `TruffleDeprecatedApi` | `deprecated` |
-| `TruffleGenericCatch` | `catch` | | `TruffleDslSuppressions` | `suppressions` |
-| `TruffleFrameEscape` | `frame` | | `TruffleLegacyProfile` | `legacyprofile` |
-| `TruffleGuestLoop` | `guestloop` | | `TruffleKotlinNodeHazards` | `kotlinnode` |
-| `TruffleFastPathRecursion` | `recursion` | | | |
-| `TruffleUncachedOnFastPath` | `uncached` | | | |
-| `TruffleBoundaryExceptionPolicy` | `boundaryexception` | | | |
-| `TruffleSlowPathInline` | `slowpath` | | | |
-| `TruffleBytecodeSwitch` | `bytecodeswitch` | | | |
-| `TrufflePeConstantQueryIgnored` | `peconstant` | | | |
-| `TruffleInlinedNodeTarget` | `inlinetarget` | | | |
-| `TruffleExecuteNamedHelper` | `executehelper` | | | |
-| `TruffleInteropSizeNarrowing` | `interopsize` | | | |
-| `TruffleSystemPropertyOption` | `sysprop` | | | |
-| `TruffleCallWithoutLocation` | `calllocation` | | | |
-| `TruffleRestrictedApi` | `restricted` | | | |
-| `TruffleRuntimeInitConstant` | `layoutinit` | | | |
-| `TruffleBuildTimeMutableStatic` | `mutablestatic` | | | |
-| `TruffleMutableNodeField` | `mutablenode` | | | |
+| Rule | Prefix |
+| :--- | :--- |
+| `TruffleNodeChildren` | `children` |
+| `TruffleChildWriteWithoutInsert` | `insert` |
+| `TruffleChildrenLoop` | `loop` |
+| `TruffleNonConstantNodeState` | `nodestate` |
+| `TruffleCompilationFinalDimensions` | `compilationfinal` |
+| `TruffleCompilationFinalWrite` | `cfwrite` |
+| `TruffleMissingBoundary` | `boundary` |
+| `TruffleSkippedException` | `skipped` |
+| `TruffleDeoptLoop` | `deopt` |
+| `TruffleGenericCatch` | `catch` |
+| `TruffleFrameEscape` | `frame` |
+| `TruffleGuestLoop` | `guestloop` |
+| `TruffleFastPathRecursion` | `recursion` |
+| `TruffleUncachedOnFastPath` | `uncached` |
+| `TruffleBoundaryExceptionPolicy` | `boundaryexception` |
+| `TruffleSlowPathInline` | `slowpath` |
+| `TruffleBytecodeSwitch` | `bytecodeswitch` |
+| `TruffleHostValueInImageHeap` | `hostvalue` |
+| `TruffleStaticContextState` | `contextstate` |
+| `TruffleBlockingInNode` | `blocking` |
+| `TruffleFieldUpdaterConstant` | `updater` |
+| `TruffleHostInterop` | `hostinterop` |
+| `TruffleStackfulException` | `stackful` |
+| `TruffleForbiddenCollection` | `collections` |
+| `TruffleDeclaredType` | `declaredtypes` |
+| `TruffleDeprecatedApi` | `deprecated` |
+| `TruffleDslSuppressions` | `suppressions` |
+| `TruffleLegacyProfile` | `legacyprofile` |
+| `TruffleKotlinNodeHazards` | `kotlinnode` |
+| `TruffleMutableNodeField` | `mutablenode` |
+| `TruffleBuildTimeMutableStatic` | `mutablestatic` |
+| `TruffleRuntimeInitConstant` | `layoutinit` |
+| `TruffleCallWithoutLocation` | `calllocation` |
+| `TruffleRestrictedApi` | `restricted` |
+| `TruffleSystemPropertyOption` | `sysprop` |
+| `TruffleInteropSizeNarrowing` | `interopsize` |
+| `TruffleExecuteNamedHelper` | `executehelper` |
+| `TruffleInlinedNodeTarget` | `inlinetarget` |
+| `TrufflePeConstantQueryIgnored` | `peconstant` |
 
-Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
-(`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
-`TruffleSkippedException`), and the `classinit.*` lists.
+Keys shared by several rules: `language.scope` (the language packages scoped rules default to), `compiled.metadata`
+(the compiled-code predicate), `cfwrite.owners` (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`),
+`stackful.kotlin` (`TruffleStackfulException` and `TruffleSkippedException`), and the `classinit.*` lists.
 
 </details>
 
@@ -246,8 +258,10 @@ Keys shared by several rules: `compiled.metadata` (the compiled-code predicate),
 
 ## Rule catalog
 
-Each rule is listed with its default severity and the languages it covers. Jump to a rule from the
-[index](#rule-index), or browse by category: [Node trees](#node-trees) ·
+Each rule is listed with its default severity and the languages it covers, in the form of the upstream
+[Truffle language implementation guidelines](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md):
+when it applies, what goes wrong, why it matters, and how to fix it, with the matching guideline codes (`TR-…`) where
+one exists. Jump to a rule from the [index](#rule-index), or browse by category: [Node trees](#node-trees) ·
 [Compilation and deoptimization](#compilation-and-deoptimization) · [Native Image](#native-image) ·
 [API hygiene](#api-hygiene) · [Kotlin only](#kotlin-only).
 
@@ -329,15 +343,22 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Flags node state that isn't adopted:
+**When it applies.** A node holds other nodes that execute as part of it.
+
+**What goes wrong.** The node state isn't adopted:
 
 - a non-final node (or node-interface) field without `@Child`;
 - a node array without `@Children`;
 - collections or nested arrays of nodes;
 - nodes captured by anonymous or local node classes.
 
-An unadopted node isn't part of the tree. Partial evaluation can't treat it as a constant, and passing the frame into
-it aborts compilation. `final` and `RootNode`-typed fields are references to nodes owned elsewhere, and are exempt.
+**Why it matters.** An unadopted node isn't part of the tree. Partial evaluation can't treat it as a constant, and
+passing the frame into it aborts compilation.
+
+**How to fix it.** Annotate the field with `@Child`, or keep the nodes in a `@Children` array. `final` and
+`RootNode`-typed fields are references to nodes owned elsewhere, and are exempt.
+
+Upstream: [`TR-ADOPTION`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-the-asts-parent-child-structure--tr-adoption)
 
 ---
 
@@ -345,8 +366,16 @@ it aborts compilation. `final` and `RootNode`-typed fields are references to nod
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Assigning a node to a `@Child` field or a `@Children` element after construction without `insert(…)`. The node gets no
-parent, so `getRootNode()`, `replace` and DSL-generated code misbehave.
+**When it applies.** A node replaces or adds a child after construction.
+
+**What goes wrong.** A node is assigned to a `@Child` field or a `@Children` element without `insert(…)`.
+
+**Why it matters.** The node gets no parent, so `getRootNode()`, `replace` and DSL-generated code misbehave.
+
+**How to fix it.** Assign through `insert`: `child = insert(next)`. Constructor assignments and assigning `null` aren't
+reported.
+
+Upstream: [`TR-ADOPTION`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-the-asts-parent-child-structure--tr-adoption)
 
 ---
 
@@ -354,14 +383,25 @@ parent, so `getRootNode()`, `replace` and DSL-generated code misbehave.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Flags:
+**When it applies.** A node executes its `@Children` in a loop, or a method is annotated `@ExplodeLoop`.
 
-- a loop over `@Children` without `@ExplodeLoop`, which leaves every `children[i].execute` a virtual call;
+**What goes wrong.** Reported:
+
+- a loop over `@Children` without `@ExplodeLoop`;
 - any loop of an `@ExplodeLoop` method (the annotation covers them all) bounded by a parameter or local that isn't
-  asserted with `partialEvaluationConstant`, which can explode without bound;
+  asserted with `partialEvaluationConstant`;
 - `MERGE_EXPLODE` without `CompilerDirectives.mergeExplodeKey`, which 25.5 requires;
-- loops of a `MERGE_EXPLODE` method besides its dispatch loop. Move them to their own method with the kind they need,
-  or mark a small helper `@CompilerDirectives.EarlyInline` (25.1+) to let it join the caller's explosion.
+- loops of a `MERGE_EXPLODE` method besides its dispatch loop.
+
+**Why it matters.** Without explosion every `children[i].execute` stays a virtual call. Exploded over a bound partial
+evaluation can't prove constant, a loop can explode without bound.
+
+**How to fix it.** Annotate the method with `@ExplodeLoop` and bound its loops by constants (a `@Children final` array's
+length, or a value asserted with `partialEvaluationConstant`). Move the other loops of a `MERGE_EXPLODE` method to their
+own method with the kind they need, or mark a small helper `@CompilerDirectives.EarlyInline` (25.1+) to let it join the
+caller's explosion.
+
+Upstream: [`TR-LOOP-EXPLOSION`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#scope-loop-explosion-to-the-intended-loops--tr-loop-explosion)
 
 ---
 
@@ -369,10 +409,16 @@ Flags:
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-An `Assumption`, profile, `CallTarget`, `Shape` or `FrameDescriptor` field in a node that's neither `final` nor
-`@CompilationFinal`, or a static profile. Partial evaluation only folds final, `@CompilationFinal`, `@Child` and
-`@Children` fields, so anything else is a real load and a real branch. A static profile is shared by every node and
-profiles nothing.
+**When it applies.** A node holds an `Assumption`, a profile, a `CallTarget`, a `Shape` or a `FrameDescriptor` in a
+field.
+
+**What goes wrong.** The field is neither `final` nor `@CompilationFinal`, or a profile field is static.
+
+**Why it matters.** Partial evaluation only folds final, `@CompilationFinal`, `@Child` and `@Children` fields, so
+anything else is a real load and a real branch. A static profile is shared by every node and profiles nothing.
+
+**How to fix it.** Make the field `final`, or `@CompilationFinal` if it's set lazily (then see
+`TruffleCompilationFinalWrite`). Give each node its own profile.
 
 ---
 
@@ -409,9 +455,15 @@ Upstream: [`TR-EXECUTION-STATE`](https://github.com/oracle/graal/blob/5af550902a
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`@CompilationFinal` on an array without `dimensions`. Omitted, it defaults to the array's full depth, so every element
-is folded as a constant, and elements written later leave stale compiled code. State the depth you mean. It honors the
-DSL's own `VerifyCompilationFinal` suppression key.
+**When it applies.** A `@CompilationFinal` field holds an array.
+
+**What goes wrong.** The annotation doesn't state `dimensions`.
+
+**Why it matters.** Omitted, it defaults to the array's full depth, so every element is folded as a constant, and
+elements written later leave stale compiled code.
+
+**How to fix it.** State the depth you mean: `0` makes only the reference constant, `1` the elements of a
+one-dimensional array. The rule honors the DSL's own `VerifyCompilationFinal` suppression key.
 
 ---
 
@@ -419,11 +471,20 @@ DSL's own `VerifyCompilationFinal` suppression key.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A write to a node's `@CompilationFinal` field (or an element within its `dimensions`) outside construction, not
-preceded by `transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`, and not in a `catch
-(SlowPathException …)` handler. Compiled code folded the old value. A plain `transferToInterpreter()` deoptimizes but
-doesn't invalidate. Fields of non-node objects fold only through a constant receiver and aren't checked;
-`cfwrite.owners` adds types whose instances are constants.
+**When it applies.** Code outside construction changes a node's `@CompilationFinal` field, or an element within its
+`dimensions`.
+
+**What goes wrong.** The write isn't preceded by `transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`,
+and isn't in a `catch (SlowPathException …)` handler. A plain `transferToInterpreter()` doesn't count.
+
+**Why it matters.** Compiled code folded the old value. A plain `transferToInterpreter()` deoptimizes but doesn't
+invalidate, so the stale constant stays in the compiled code.
+
+**How to fix it.** Invalidate before the write, or hand the change to a `catch (SlowPathException …)` handler, whose
+throw already deoptimized and invalidated. Fields of non-node objects fold only through a constant receiver and aren't
+checked; `cfwrite.owners` adds types whose instances are constants.
+
+Upstream: [`TR-COMPILATION-FINAL`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#invalidate-compiled-assumptions-before-changing-compilation-final-state--tr-compilation-final), [`TR-SLOW-PATH-EXCEPTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#deoptimize-before-handing-off-interpreter-re-specialization--tr-slow-path-exceptions)
 
 ---
 
@@ -431,17 +492,22 @@ doesn't invalidate. Fields of non-node objects fold only through a constant rece
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-In compiled code, flags:
+**When it applies.** Compiled code calls into the JDK's large, virtual or allocation-heavy APIs.
+
+**What goes wrong.** Reported in compiled code:
 
 - calls on Native Image's runtime-compilation blocklist: collection interfaces, `HashMap`, `BigInteger`, functional
   interfaces, `Object.toString`, `String.format`, `valueOf`, `indexOf` and others;
 - regex, streams, reflection and printing;
 - non-constant string concatenation or interpolation.
 
-The image build fails when blocklisted methods are reachable from runtime-compiled code. Call them from the narrowest
-`@TruffleBoundary` that covers the call, a small helper rather than the whole method, so the surrounding code stays
-visible to partial evaluation. The list mirrors `TruffleFeature`'s blocklist, less its temporary allowlist (`List.get`,
-`Iterator.next`, …).
+**Why it matters.** The image build fails when blocklisted methods are reachable from runtime-compiled code.
+
+**How to fix it.** Call them from the narrowest `@TruffleBoundary` that covers the call, a small helper rather than the
+whole method, so the surrounding code stays visible to partial evaluation. The list mirrors `TruffleFeature`'s
+blocklist, less its temporary allowlist (`List.get`, `Iterator.next`, …).
+
+Upstream: [`TR-BOUNDARY-SCOPE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-boundaries-around-the-work-that-must-remain-opaque--tr-boundary-scope)
 
 ---
 
@@ -449,11 +515,19 @@ visible to partial evaluation. The list mirrors `TruffleFeature`'s blocklist, le
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Throwing `IllegalArgumentException`, `IllegalStateException`, `ArithmeticException`, `IndexOutOfBoundsException`,
-`ClassCastException` and the like in compiled code, including through Kotlin's `require`, `check` and `error`. Graal
-never handles these in compiled code: throwing one always deoptimizes and invalidates. Throw a guest error
-(`AbstractTruffleException`), or transfer to the interpreter first. `SlowPathException` and `UnexpectedResultException`,
-Truffle's deliberate re-specialization and typed-read handoffs, aren't reported.
+**When it applies.** Compiled code reports a failure by throwing an exception.
+
+**What goes wrong.** It throws `IllegalArgumentException`, `IllegalStateException`, `ArithmeticException`,
+`IndexOutOfBoundsException`, `ClassCastException` and the like, including through Kotlin's `require`, `check` and
+`error`.
+
+**Why it matters.** Graal never handles these in compiled code: throwing one always deoptimizes and invalidates.
+
+**How to fix it.** Throw a guest error (`AbstractTruffleException`), or transfer to the interpreter first.
+`SlowPathException` and `UnexpectedResultException`, Truffle's deliberate re-specialization and typed-read handoffs,
+aren't reported.
+
+Upstream: [`TR-EXPECTED-GUEST-ERRORS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#report-specified-failures-through-the-guest-error-protocol--tr-expected-guest-errors)
 
 ---
 
@@ -461,11 +535,24 @@ Truffle's deliberate re-specialization and typed-read handoffs, aren't reported.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`transferToInterpreterAndInvalidate()` followed only by a `throw` or a plain `return`, an unbounded
-`@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`), or lazy initialization of a field of
-a non-node object behind an invalidation (`if (obj.field == null) { invalidate; … }`). Nothing changes for the
-compiled code, so it invalidates again: for the lazy field, once per new object. Since 25.0 the runtime detects these cycles and stops compiling the call target (see
+**When it applies.** Compiled code calls `transferToInterpreterAndInvalidate()` so that it can change state and
+recompile.
+
+**What goes wrong.** Reported:
+
+- an invalidation followed only by a `throw` or a plain `return`;
+- an unbounded `@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`);
+- lazy initialization of a field of a non-node object behind an invalidation
+  (`if (obj.field == null) { invalidate; … }`).
+
+**Why it matters.** Nothing changes for the compiled code, so it invalidates again: for the lazy field, once per new
+object. Since 25.0 the runtime detects these cycles and stops compiling the call target (see
 [`DeoptCyclePatterns.md`](https://github.com/elide-dev/graal/blob/gvm-elide-25.5.5-elide.28/truffle/docs/DeoptCyclePatterns.md)).
+
+**How to fix it.** Record a state change (specialize, replace the node, set a generic flag) before leaving, and bound
+caches. For a lazy field of a non-node object, invalidate only when the receiver is a partial-evaluation constant.
+
+Upstream: [`TR-DEOPT-STABILITY`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#bound-invalidation-by-shared-code-state-not-by-each-new-object--tr-deopt-stability)
 
 ---
 
@@ -473,10 +560,15 @@ compiled code, so it invalidates again: for the lazy field, once per new object.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`catch (Throwable | Exception | RuntimeException | Error | StackOverflowError)` in compiled code that doesn't let
-`ControlFlowException` and `AbstractTruffleException` through. It swallows returns, breaks, guest errors and
-cancellation. An earlier clause that catches them, or rethrows a supertype of both (`catch (RuntimeException e) {
-throw e; }`), counts.
+**When it applies.** Compiled code catches a broad type: `Throwable`, `Exception`, `RuntimeException`, `Error` or
+`StackOverflowError`.
+
+**What goes wrong.** The catch doesn't let `ControlFlowException` and `AbstractTruffleException` through.
+
+**Why it matters.** It swallows returns, breaks, guest errors and cancellation.
+
+**How to fix it.** Catch those two first and rethrow, rethrow the caught exception, or catch a specific type. An earlier
+clause that catches them, or rethrows a supertype of both (`catch (RuntimeException e) { throw e; }`), counts.
 
 ---
 
@@ -484,9 +576,16 @@ throw e; }`), counts.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A `VirtualFrame` stored in a field, or captured by a lambda (in Kotlin, a non-inline one) or an inner class. An escaping
-frame aborts partial evaluation. It also flags `getFrame(READ_WRITE | MATERIALIZE)` stack walks in nodes, which force
-materialization and pin virtual threads in Elide's GraalVM.
+**When it applies.** Code handles a `VirtualFrame`, or a node walks the stack.
+
+**What goes wrong.** A `VirtualFrame` is stored in a field, or captured by a lambda (in Kotlin, a non-inline one) or an
+inner class. `getFrame(READ_WRITE | MATERIALIZE)` stack walks in nodes are reported too.
+
+**Why it matters.** An escaping frame aborts partial evaluation. Materializing stack walks force materialization and pin
+virtual threads in Elide's GraalVM.
+
+**How to fix it.** Pass the frame down to child nodes as a parameter. Where a frame must outlive the call (closures,
+generators), call `frame.materialize()` and store the `MaterializedFrame`.
 
 ---
 
@@ -494,8 +593,16 @@ materialization and pin virtual threads in Elide's GraalVM.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A loop in a node that executes child nodes without `LoopNode`/`RepeatingNode`, `TruffleSafepoint.poll` or OSR polling.
-It gets no on-stack replacement and no loop-count profiling, and safepoints can't interrupt it.
+**When it applies.** A node implements a guest loop: a Java loop that executes child nodes.
+
+**What goes wrong.** The loop doesn't use `LoopNode`/`RepeatingNode`, and doesn't poll `TruffleSafepoint.poll` or OSR.
+
+**Why it matters.** It gets no on-stack replacement and no loop-count profiling, and safepoints can't interrupt it.
+
+**How to fix it.** Use a `LoopNode` with a `RepeatingNode`. If a hand-written loop is unavoidable, poll
+`TruffleSafepoint.poll(this)` in the body. Loops that don't execute child nodes aren't reported.
+
+Upstream: [`TR-SAFEPOINTS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#cooperate-during-long-running-and-blocking-work--tr-safepoints)
 
 ---
 
@@ -503,8 +610,13 @@ It gets no on-stack replacement and no loop-count profiling, and safepoints can'
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Direct self-recursion in compiled code. Partial evaluation can't inline recursion, and host inlining only takes the
-first level. Recurse through the AST, or behind a boundary.
+**When it applies.** A method reached by compiled code calls itself.
+
+**What goes wrong.** Direct self-recursion in compiled code.
+
+**Why it matters.** Partial evaluation can't inline recursion, and host inlining only takes the first level.
+
+**How to fix it.** Recurse through the AST, or behind a boundary.
 
 ---
 
@@ -512,8 +624,15 @@ first level. Recurse through the AST, or behind a boundary.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`getUncached()` or a direct `CallTarget.call` in compiled code. Uncached variants never specialize, and a direct call
-gets no inlining or splitting. Use `@Cached` nodes and `DirectCallNode`/`IndirectCallNode`.
+**When it applies.** Compiled code uses a library or helper node, or calls another call target.
+
+**What goes wrong.** It uses `getUncached()`, or calls `CallTarget.call` directly.
+
+**Why it matters.** Uncached variants never specialize, and a direct call gets no inlining or splitting.
+
+**How to fix it.** Use `@Cached` nodes and `DirectCallNode`/`IndirectCallNode`.
+
+Upstream: [`TR-UNCACHED-PE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-uncached-dispatch-off-guest-compilation-paths--tr-uncached-pe)
 
 ---
 
@@ -521,8 +640,13 @@ gets no inlining or splitting. Use `@Cached` nodes and `DirectCallNode`/`Indirec
 
 🔵 **Suggestion** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A `@TruffleBoundary` method that throws guest exceptions without `transferToInterpreterOnException = false`. By default
-the first exception out of a boundary deoptimizes the caller.
+**When it applies.** A `@TruffleBoundary` method throws guest exceptions.
+
+**What goes wrong.** The boundary doesn't set `transferToInterpreterOnException = false`.
+
+**Why it matters.** By default the first exception out of a boundary deoptimizes the caller.
+
+**How to fix it.** Declare `@TruffleBoundary(transferToInterpreterOnException = false)`.
 
 ---
 
@@ -530,8 +654,14 @@ the first exception out of a boundary deoptimizes the caller.
 
 🔵 **Suggestion** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Message building after `transferToInterpreter*()` in a node method. It never runs compiled, but host compilation still
-inlines it into the interpreter and grows the image. Move it to a separate method.
+**When it applies.** A node method leaves compiled code with `transferToInterpreter*()` and then builds an error.
+
+**What goes wrong.** The message is built after the transfer in the node method itself.
+
+**Why it matters.** It never runs compiled, but host compilation still inlines it into the interpreter and grows the
+image.
+
+**How to fix it.** Move it to a separate method.
 
 ---
 
@@ -539,10 +669,15 @@ inlines it into the interpreter and grows the image. Move it to a separate metho
 
 🔵 **Suggestion** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A loop that switches over elements of a `@CompilationFinal` array, without
-`@HostCompilerDirectives.BytecodeInterpreterSwitch`. Host compilation optimizes annotated dispatch loops for the native
-image. `@TruffleBoundary` methods and fully exploded loops (`@ExplodeLoop` other than `MERGE_EXPLODE`) aren't dispatch
-loops and aren't reported.
+**When it applies.** A bytecode interpreter dispatches in a loop over a `@CompilationFinal` array.
+
+**What goes wrong.** A loop that switches over elements of a `@CompilationFinal` array is in a method without
+`@HostCompilerDirectives.BytecodeInterpreterSwitch`.
+
+**Why it matters.** Host compilation optimizes annotated dispatch loops for the native image.
+
+**How to fix it.** Annotate the dispatch method. `@TruffleBoundary` methods and fully exploded loops (`@ExplodeLoop`
+other than `MERGE_EXPLODE`) aren't dispatch loops and aren't reported.
 
 ---
 
@@ -612,16 +747,21 @@ Upstream: [`TR-INLINING-TARGET`](https://github.com/oracle/graal/blob/5af550902a
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A static initializer of a build-time-initialized class that reads build-host state: environment variables, system
-properties, clocks, locale, CPU count or randomness. It also flags creating a `Random`, a `Thread` or a stream there.
-The check follows one hop into constructors and methods in the same file. Native Image runs that initializer on the
-build machine and freezes the result into the image heap.
+**When it applies.** A class is initialized at image build time, and its static initializer computes values.
+
+**What goes wrong.** The initializer reads build-host state: environment variables, system properties, clocks, locale,
+CPU count or randomness. Creating a `Random`, a `Thread` or a stream there is reported too. The check follows one hop
+into constructors and methods in the same file.
+
+**Why it matters.** Native Image runs that initializer on the build machine and freezes the result into the image heap.
+
+**How to fix it.** Read the value lazily at run time, or initialize the class at run time.
 
 Suppress it, or list the call under `hostvalue.allow` (`Type#method` entries), only where the build machine's value is
 the one the image must carry: a build-time `ServiceLoader.load(…)` that seals the backends linked into the image, or a
-host property that equals the target's, since `native-image` builds for the platform it runs on (`os.name`,
-`os.arch`, `line.separator`). Home and working directories, environment variables, clocks, randomness and machine
-sizes never qualify.
+host property that equals the target's, since `native-image` builds for the platform it runs on (`os.name`, `os.arch`,
+`line.separator`). Home and working directories, environment variables, clocks, randomness and machine sizes never
+qualify.
 
 ---
 
@@ -629,11 +769,18 @@ sizes never qualify.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A static field, or a Kotlin `object`, companion or top-level property, holding `Env`, `TruffleContext`, the language, a
-`CallTarget`, an adoptable node, a `Thread` or a `ThreadLocal`. Statics are shared across contexts and engines, frozen
-into the image heap, and break context pre-initialization. Use `ContextReference`, `LanguageReference`,
-`ContextLocal`/`ContextThreadLocal`, or an `UnadoptableNode`. A field initialized with `getUncached()` holds a shared,
-unadoptable singleton and is exempt.
+**When it applies.** Language code keeps context, language or execution state in static storage.
+
+**What goes wrong.** A static field, or a Kotlin `object`, companion or top-level property, holds `Env`,
+`TruffleContext`, the language, a `CallTarget`, an adoptable node, a `Thread` or a `ThreadLocal`.
+
+**Why it matters.** Statics are shared across contexts and engines, frozen into the image heap, and break context
+pre-initialization.
+
+**How to fix it.** Use `ContextReference`, `LanguageReference`, `ContextLocal`/`ContextThreadLocal`, or an
+`UnadoptableNode`. A field initialized with `getUncached()` holds a shared, unadoptable singleton and is exempt.
+
+Upstream: [`TR-OWNERSHIP`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-context-owned-values-out-of-caches-shared-across-contexts--tr-ownership), [`TR-ADOPTION`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-the-asts-parent-child-structure--tr-adoption)
 
 ---
 
@@ -641,9 +788,16 @@ unadoptable singleton and is exempt.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`synchronized`, locks, `withLock`, `ThreadLocal`, `sleep`, `join`, `park`, `await` or `Future.get` in compiled code.
-Lock methods are on the runtime-compilation blocklist, and blocking stalls safepoints. Put it behind a boundary, and use
-`TruffleSafepoint.setBlocked` for guest-visible blocking.
+**When it applies.** Compiled code synchronizes with or waits for other threads.
+
+**What goes wrong.** `synchronized`, locks, `withLock`, `ThreadLocal`, `sleep`, `join`, `park`, `await` or `Future.get`
+in compiled code.
+
+**Why it matters.** Lock methods are on the runtime-compilation blocklist, and blocking stalls safepoints.
+
+**How to fix it.** Put it behind a boundary, and use `TruffleSafepoint.setBlocked` for guest-visible blocking.
+
+Upstream: [`TR-SAFEPOINTS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#cooperate-during-long-running-and-blocking-work--tr-safepoints)
 
 ---
 
@@ -651,8 +805,14 @@ Lock methods are on the runtime-compilation blocklist, and blocking stalls safep
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`Atomic*FieldUpdater.newUpdater` or an `Unsafe` offset that doesn't directly initialize a `static final` field. Native
-Image recomputes offsets only in that shape; anything else bakes in the build JVM's offset.
+**When it applies.** Code creates an atomic field updater or computes an `Unsafe` field offset.
+
+**What goes wrong.** `Atomic*FieldUpdater.newUpdater` or the `Unsafe` offset doesn't directly initialize a
+`static final` field.
+
+**Why it matters.** Native Image recomputes offsets only in that shape; anything else bakes in the build JVM's offset.
+
+**How to fix it.** Assign it directly to a `static final` field.
 
 ---
 
@@ -741,10 +901,17 @@ That state is then shared by every context and every run of the image, and whate
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Each reference to an `org.graalvm.polyglot` type in guest-implementation packages (`hostinterop.scope`, which defaults
-to `language.scope`). The embedding API is for hosts; guest code should use `InteropLibrary` and `@ExportLibrary`.
-Imports aren't reported, so a reviewed crossing can be suppressed on its own method. `SandboxPolicy` and
-`ByteSequence` are allowed.
+**When it applies.** Guest-implementation code (packages in `hostinterop.scope`, which defaults to `language.scope`)
+works with host or foreign values.
+
+**What goes wrong.** It references an `org.graalvm.polyglot` type. Each reference is reported; imports aren't.
+
+**Why it matters.** The embedding API is for hosts. Guest code that goes through it leaves the Truffle interop protocol.
+
+**How to fix it.** Use `InteropLibrary` and `@ExportLibrary`. Because imports aren't reported, a reviewed crossing can
+be suppressed on its own method. `SandboxPolicy` and `ByteSequence` are allowed.
+
+Upstream: [`TR-SPI-INTEROP`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#use-the-interop-protocol-inside-guest-execution--tr-spi-interop)
 
 ---
 
@@ -752,11 +919,16 @@ Imports aren't reported, so a reviewed crossing can be suppressed on its own met
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-In compiled code: a JDK exception created with a stack trace, a project exception type whose constructor reaches one
-without opting out, or Kotlin's `require`, `check`, `error` or `TODO`. Filling in a stack trace walks the stack and is
-blocklisted for compiled code. Override `fillInStackTrace`, pass `writableStackTrace = false`, or extend a Truffle
-exception type. Host-side code keeps its stack traces; `stackful.scope=all` reports creations everywhere and project
-exception types at their declaration, as 0.1 did. Test sources are excluded by default.
+**When it applies.** Compiled code creates an exception.
+
+**What goes wrong.** A JDK exception created with a stack trace, a project exception type whose constructor reaches one
+without opting out, or Kotlin's `require`, `check`, `error` or `TODO`.
+
+**Why it matters.** Filling in a stack trace walks the stack and is blocklisted for compiled code.
+
+**How to fix it.** Override `fillInStackTrace`, pass `writableStackTrace = false`, or extend a Truffle exception type.
+Host-side code keeps its stack traces; `stackful.scope=all` reports creations everywhere and project exception types at
+their declaration, as 0.1 did. Test sources are excluded by default.
 
 ---
 
@@ -764,8 +936,13 @@ exception types at their declaration, as 0.1 did. Test sources are excluded by d
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`LinkedList`, `Vector`, `Hashtable`, `Stack` or `StringBuffer`. Each chases pointers or takes a lock on every operation,
-and all are blocklisted for compiled code.
+**When it applies.** Code picks a collection or string buffer type.
+
+**What goes wrong.** It uses `LinkedList`, `Vector`, `Hashtable`, `Stack` or `StringBuffer`.
+
+**Why it matters.** Each chases pointers or takes a lock on every operation, and all are blocklisted for compiled code.
+
+**How to fix it.** Use an array-backed collection (`ArrayList`, `ArrayDeque`) or `StringBuilder`.
 
 ---
 
@@ -773,8 +950,14 @@ and all are blocklisted for compiled code.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`TruffleObject` as the declared type of a field, parameter, local or return value. Interop dispatches on `Object`, so
-the marker type only adds casts and type checks. GraalPy enforces the same.
+**When it applies.** Code declares the type of an interop value.
+
+**What goes wrong.** `TruffleObject` is the declared type of a field, parameter, local or return value.
+
+**Why it matters.** Interop dispatches on `Object`, so the marker type only adds casts and type checks. GraalPy enforces
+the same.
+
+**How to fix it.** Declare `Object`, or the concrete class. Implementing `TruffleObject` on a class is fine.
 
 ---
 
@@ -782,7 +965,13 @@ the marker type only adds casts and type checks. GraalPy enforces the same.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Uses of deprecated Truffle and GraalVM API, with the migration path when the policy has one: `DynamicObjectLibrary` →
+**When it applies.** Code calls Truffle or GraalVM API.
+
+**What goes wrong.** It uses a deprecated Truffle or GraalVM API.
+
+**Why it matters.** Deprecated Truffle API is removed in later releases; migrating early keeps upgrades small.
+
+**How to fix it.** Follow the migration path the finding carries when the policy has one: `DynamicObjectLibrary` →
 `DynamicObject.GetNode`/`PutNode`, `Env.createThread` → `newTruffleThreadBuilder`, and so on.
 
 ---
@@ -791,8 +980,13 @@ Uses of deprecated Truffle and GraalVM API, with the migration path when the pol
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`@SuppressWarnings("truffle")` or `("all")` in Truffle code. The DSL's warnings are performance and footprint findings;
-suppress the specific `truffle-*` key instead.
+**When it applies.** Truffle code suppresses warnings.
+
+**What goes wrong.** `@SuppressWarnings("truffle")` or `("all")`.
+
+**Why it matters.** The DSL's warnings are performance and footprint findings; a blanket suppression hides future ones.
+
+**How to fix it.** Fix the warning, or suppress the specific `truffle-*` key instead.
 
 ---
 
@@ -800,8 +994,15 @@ suppress the specific `truffle-*` key instead.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A `BranchProfile`, `ConditionProfile` or similar field in a DSL node. Inlined profiles (`@Cached Inlined*Profile` with
-`@Bind Node`) live in the node's state bits, cutting footprint and image size.
+**When it applies.** A DSL node profiles branches or conditions.
+
+**What goes wrong.** It holds a `BranchProfile`, `ConditionProfile` or similar in a field.
+
+**Why it matters.** Inlined profiles (`@Cached Inlined*Profile` with `@Bind Node`) live in the node's state bits,
+cutting footprint and image size.
+
+**How to fix it.** Take the profile as a `@Cached Inlined*Profile` parameter of the specialization, with a `@Bind Node`
+parameter to pass as the inlining target. Profile fields in hand-written (non-DSL) nodes aren't reported.
 
 ---
 
@@ -873,11 +1074,19 @@ Upstream: [`TR-ENV-OPTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb
 
 🔴 **Error** · Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-In nodes, flags:
+**When it applies.** A Kotlin class declares a node.
 
-- delegated properties such as `by lazy`, which add an object, a lock and a lambda to each read;
-- `@Child val`, a final field Truffle rejects;
-- spread arguments in compiled code, which copy an array per call.
+**What goes wrong.** Reported in nodes:
+
+- delegated properties such as `by lazy`;
+- `@Child val`;
+- spread arguments in compiled code.
+
+**Why it matters.** A delegate adds an object, a lock and a lambda to each read. `@Child val` is a final field, which
+Truffle rejects. A spread copies an array per call.
+
+**How to fix it.** Keep node state in plain fields Truffle understands (`@Child var` for children), and keep fast paths
+free of hidden allocation.
 
 ---
 
@@ -885,8 +1094,13 @@ In nodes, flags:
 
 🔴 **Error** · Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Sources detekt couldn't fully resolve. Unresolved code hides findings, so fix the classpath rather than trust a clean
-report.
+**When it applies.** detekt analyzes Kotlin sources with type resolution.
+
+**What goes wrong.** Sources detekt couldn't fully resolve.
+
+**Why it matters.** Unresolved code hides findings.
+
+**How to fix it.** Fix the classpath rather than trust a clean report.
 
 ---
 
