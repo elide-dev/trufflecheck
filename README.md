@@ -223,6 +223,7 @@ being silently ignored.
 | `TruffleSlowPathInline` | `slowpath` | | | |
 | `TruffleBytecodeSwitch` | `bytecodeswitch` | | | |
 | `TrufflePeConstantQueryIgnored` | `peconstant` | | | |
+| `TruffleInlinedNodeTarget` | `inlinetarget` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -286,6 +287,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleSlowPathInline`](#truffleslowpathinline) | 🔵 Suggestion | Java, Kotlin |
 | [`TruffleBytecodeSwitch`](#trufflebytecodeswitch) | 🔵 Suggestion | Java, Kotlin |
 | [`TrufflePeConstantQueryIgnored`](#trufflepeconstantqueryignored) | 🔴 Error | Java, Kotlin |
+| [`TruffleInlinedNodeTarget`](#truffleinlinednodetarget) | 🔴 Error | Java, Kotlin |
 | **[Native Image](#native-image)** | | |
 | [`TruffleHostValueInImageHeap`](#trufflehostvalueinimageheap) | 🔴 Error | Java, Kotlin |
 | [`TruffleStaticContextState`](#trufflestaticcontextstate) | 🔴 Error | Java, Kotlin |
@@ -518,6 +520,27 @@ nothing, so the code silently compiles to a generic path when the value doesn't 
 fold (it fails compilation otherwise), and make the owning metadata foldable first. Or branch on the query's result.
 
 Upstream: [`TR-PE-ASSERTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#assert-required-partial-evaluation-constants-instead-of-ignoring-a-query--tr-pe-assertions)
+
+---
+
+#### `TruffleInlinedNodeTarget`
+
+🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** A DSL specialization or exported message uses an inlined profile (`Inlined*Profile`) or an
+inlined node.
+
+**What goes wrong.** Java `this` is passed as the helper's node argument.
+
+**Why it matters.** The node argument tells an inlined helper where its state lives, not just a source location. The
+DSL can place that state in generated specialization data rather than the enclosing node, so `this` reads and
+writes the wrong storage.
+
+**How to fix it.** Bind the node (`@Bind Node node`) and pass that; in an inlined node, forward its own `Node`
+parameter. Only helpers known to be inlined are checked: `Inlined*Profile` receivers, `@Cached(inline = true)`
+parameters, and `@Cached` parameters whose type is `@GenerateInline(inlineByDefault = true)`.
+
+Upstream: [`TR-INLINING-TARGET`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#pass-the-actual-storage-node-to-inlined-helpers--tr-inlining-target)
 
 ### Native Image
 
