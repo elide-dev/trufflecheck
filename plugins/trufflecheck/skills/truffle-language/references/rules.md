@@ -19,7 +19,7 @@ the entry says so.
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
   `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TruffleCallWithoutLocation`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
-  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`, `TruffleRuntimeInitConstant`
+  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`, `TruffleRuntimeInitConstant`, `TruffleBuildTimeMutableStatic`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
   `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
@@ -610,6 +610,26 @@ build-time initialization.
 ```properties
 # META-INF/native-image/…/native-image.properties
 Args = --initialize-at-build-time=com.example.lang.memory.Layouts
+```
+
+### `TruffleBuildTimeMutableStatic`
+
+*Warning · Java, Kotlin.*
+
+Active only when the policy's build-time class list is configured.
+
+**When it applies.** A class initialized at image build time has static fields.
+
+**What goes wrong.** One is mutable: non-final, or holding a mutable collection or an `Atomic*`. A static `ThreadLocal` is `TruffleStaticContextState`'s finding.
+
+**Why it matters.** Build-time state is frozen into the image heap and shared by every context and every run.
+
+**How to fix it.** Make it immutable, move it into the context, or initialize the class at run time; mark deliberate
+cases with the policy's `mutablestatic.marker` annotation.
+
+```java
+static final Map<String, Entry> CACHE = new HashMap<>();   // bad in a build-time class
+static final Map<String, Entry> TABLE = Map.of(…);          // good
 ```
 
 ## API hygiene
