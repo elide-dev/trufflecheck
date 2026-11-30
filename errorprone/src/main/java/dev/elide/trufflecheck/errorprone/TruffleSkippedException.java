@@ -19,7 +19,8 @@ import javax.inject.Inject;
 
 /**
  * {@code throw new X(…)} in code partial evaluation reaches, where X is one of Graal's "skipped"
- * exception types (KnownTruffleTypes): compiled code never handles them; throwing one always
+ * exception types (KnownTruffleTypes, less SlowPathException and UnexpectedResultException, which
+ * Truffle throws on purpose): compiled code never handles them; throwing one always
  * deoptimizes and invalidates, and catching it doesn't help. Use a guest (AbstractTruffleException)
  * error, a ControlFlowException, or transfer to the interpreter first.
  */
