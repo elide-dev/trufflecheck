@@ -19,8 +19,9 @@ class KSegmentNode : Node() {
   @TruffleBoundary
   fun boundary(segment: MemorySegment): Int = segment.get(ValueLayout.JAVA_INT, 0L)
 
+  // Issue #12 check 2: KSegmentNode initializes at run time.
   companion object {
-    val INT: VarHandle = ValueLayout.JAVA_INT.varHandle()
-    val BYTES: VarHandle = MethodHandles.byteArrayViewVarHandle(IntArray::class.java, ByteOrder.LITTLE_ENDIAN)
+    val INT: VarHandle = ValueLayout.JAVA_INT.varHandle() // expect: TruffleRuntimeInitConstant
+    val BYTES: VarHandle = MethodHandles.byteArrayViewVarHandle(IntArray::class.java, ByteOrder.LITTLE_ENDIAN) // expect: TruffleRuntimeInitConstant
   }
 }

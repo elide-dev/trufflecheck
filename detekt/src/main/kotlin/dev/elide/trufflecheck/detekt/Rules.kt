@@ -398,27 +398,6 @@ class TruffleHostValueInImageHeap(config: Config) : TruffleRule(config, "hostval
     }
     return null
   }
-
-  /** Top-level declarations live on the file facade: `@file:JvmName`, else `<File>Kt`. */
-  private fun facade(file: KtFile): String {
-    val named =
-      file.fileAnnotationList?.annotationEntries?.firstOrNull { it.shortName?.asString() == "JvmName" }
-        ?.valueArguments?.firstOrNull()?.getArgumentExpression()?.text?.trim('"')
-    val pkg = file.packageFqName.asString().let { if (it.isEmpty()) "" else "$it." }
-    return pkg + (named ?: (file.name.removeSuffix(".kt").replaceFirstChar { it.uppercaseChar() } + "Kt"))
-  }
-
-  /** Companion statics live on the outer class; named objects and classes are their own. */
-  private fun binaryName(declaration: KtClassOrObject): String? {
-    val target =
-      if (declaration is KtObjectDeclaration && declaration.isCompanion()) {
-        declaration.getStrictParentOfType<KtClassOrObject>()
-      } else declaration
-    val chain = generateSequence(target) { it.getStrictParentOfType<KtClassOrObject>() }.toList()
-    if (target == null || chain.any { it.name == null }) return null
-    val pkg = target.containingKtFile.packageFqName.asString().let { if (it.isEmpty()) "" else "$it." }
-    return pkg + chain.asReversed().joinToString("$") { it.name!! }
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

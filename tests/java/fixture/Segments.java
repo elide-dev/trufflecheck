@@ -10,8 +10,11 @@ import java.nio.ByteOrder;
 
 /** Issue #12: MemorySegment accessors and layout VarHandles in compiled code. */
 final class SegmentNode extends Node {
-  static final VarHandle INT = ValueLayout.JAVA_INT.varHandle();
-  static final VarHandle BYTES = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+  // Issue #12 check 2: SegmentNode initializes at run time.
+  static final VarHandle INT = ValueLayout.JAVA_INT.varHandle(); // expect: TruffleRuntimeInitConstant
+  static final VarHandle BYTES = // expect: TruffleRuntimeInitConstant
+      MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+  static VarHandle mutable;
 
   int read(MemorySegment segment, long offset) {
     return segment.get(ValueLayout.JAVA_INT, offset); // expect: TruffleRestrictedApi

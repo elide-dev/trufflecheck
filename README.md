@@ -229,6 +229,7 @@ being silently ignored.
 | `TruffleSystemPropertyOption` | `sysprop` | | | |
 | `TruffleCallWithoutLocation` | `calllocation` | | | |
 | `TruffleRestrictedApi` | `restricted` | | | |
+| `TruffleRuntimeInitConstant` | `layoutinit` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -300,6 +301,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleBlockingInNode`](#truffleblockinginnode) | 🔴 Error | Java, Kotlin |
 | [`TruffleFieldUpdaterConstant`](#trufflefieldupdaterconstant) | 🟠 Warning | Java, Kotlin |
 | [`TruffleRestrictedApi`](#trufflerestrictedapi) | 🟠 Warning | Java, Kotlin |
+| [`TruffleRuntimeInitConstant`](#truffleruntimeinitconstant) | 🟠 Warning | Java, Kotlin |
 | **[API hygiene](#api-hygiene)** | | |
 | [`TruffleHostInterop`](#trufflehostinterop) | 🔴 Error | Java, Kotlin |
 | [`TruffleStackfulException`](#trufflestackfulexception) | 🔴 Error | Java, Kotlin |
@@ -654,6 +656,28 @@ resources), `getEnvironment`, `out`/`err`/`in`, `newProcessBuilder`, `newTruffle
 a boundary. Otherwise move the use into an allowed class, or mark the declaration.
 
 Upstream: [`TR-FILE-PRIVILEGES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#match-file-access-to-the-operations-resource-authority--tr-file-privileges), [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities), [`TR-NATIVE-PERMISSIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#honor-native-access-permission-when-selecting-a-backend--tr-native-permissions)
+
+---
+
+#### `TruffleRuntimeInitConstant`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Active only when the policy says how classes initialize (`classinit.native-image`, `classinit.buildtime` or
+`classinit.runtime`).
+
+**When it applies.** A class holds a `static final` memory layout (`MemoryLayout`, `ValueLayout`) or `VarHandle`
+(the `layoutinit` policy list), and the image is built with Native Image.
+
+**What goes wrong.** The class initializes at run time: no `--initialize-at-build-time` entry covers it.
+
+**Why it matters.** The constant isn't in the image heap, so Native Image can't fold it, and every access goes
+through the generic method-handle path. elide-dev/graal#250 measured a segment walk at 260 ms with a run-time
+initialized holder, against 28 ms initialized at build time.
+
+**How to fix it.** Initialize the holder class at build time (`--initialize-at-build-time=…` in
+`native-image.properties`), and keep its static initializer free of build-host state (see
+`TruffleHostValueInImageHeap`).
 
 ### API hygiene
 
