@@ -152,16 +152,19 @@ else
 fi
 
 # detekt: the shipped profile, with the overlay passed as a system property.
-# run_detekt <base> <policy> <label>: analyzes <base>/kotlin, compares with its markers.
+# run_detekt <base> <policy> <label>: analyzes <base>/kotlin, compares with its markers. A <base>/detekt.yaml is
+# layered over the shipped profile (to switch opt-in rules on).
 run_detekt() {
   local base="$1" policy="$2" label="$3" out="$work/detekt-${3// /-}"
+  local config="$root/profiles/jvm/detekt.yaml"
+  [[ -f "$base/detekt.yaml" ]] && config+=":$base/detekt.yaml"
   mkdir -p "$out"
   (
     cd "$base"
     "${bin}java" -Dtrufflecheck.policy="$policy" \
       --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
       -jar "$detekt" --analysis-mode full --base-path "$base" \
-      --config "$root/profiles/jvm/detekt.yaml" --plugins "$detekt_rules" \
+      --config "$config" --plugins "$detekt_rules" \
       --input kotlin --classpath "$truffle:$stdlib" --jvm-target 21 \
       --report "sarif:$out/detekt.sarif" >"$out/log" 2>&1 || true
   )
@@ -191,7 +194,8 @@ run_detekt "$tests" "$tests/policy.properties" "detekt"
 
 # Policy variants: tests/variants/<name>/ holds policy.properties (its own overlay over the bundled defaults),
 # optional errorprone.flags (extra Error Prone options), optional expect-log (lines the Error Prone run must print),
-# and java/ and kotlin/ fixtures checked under that policy.
+# optional detekt.yaml (layered over the shipped detekt profile), and java/ and kotlin/ fixtures checked under that
+# policy. Error Prone runs every trufflecheck rule at ERROR, opt-in or not.
 for variant in "$tests"/variants/*/; do
   [[ -d "$variant" ]] || continue
   variant="${variant%/}"

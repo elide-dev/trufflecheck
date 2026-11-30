@@ -17,7 +17,7 @@ the entry says so.
 - [Compilation and deoptimization](#compilation-and-deoptimization): `TruffleCompilationFinalDimensions`,
   `TruffleCompilationFinalWrite`, `TruffleMissingBoundary`, `TruffleSkippedException`, `TruffleDeoptLoop`,
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
-  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
+  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TruffleCallWithoutLocation`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
@@ -415,6 +415,29 @@ method annotated `@HostCompilerDirectives.BytecodeInterpreterSwitch`.
 **Fix.** Annotate the dispatch method. The rule recognizes the loop by shape, so an unusual dispatch loop may not
 be flagged. A switch in a `@TruffleBoundary` method, or in a fully exploded loop (`@ExplodeLoop` other than
 `MERGE_EXPLODE`, which partial evaluation unrolls into straight-line code), isn't dispatch and isn't reported.
+
+### `TruffleCallWithoutLocation`
+
+*Opt-in suggestion · Java, Kotlin.*
+
+Off in the profiles; enable it explicitly.
+
+**When it applies.** Outside compiled code, a `CallTarget` is called while a node is in scope (`this` in a node, or
+a `Node` parameter).
+
+**What goes wrong.** `target.call(args)` is used instead of `target.call(node, args)`.
+
+**Why it matters.** The callee gets the wrong location: stack traces, source sections and guest exception locations
+are off.
+
+**How to fix it.** Pass the calling node.
+
+```java
+@TruffleBoundary
+Object invoke(CallTarget target, Object[] args) { return target.call(args); }         // bad
+@TruffleBoundary
+Object invoke(CallTarget target, Object[] args) { return target.call(this, args); }   // good
+```
 
 ### `TrufflePeConstantQueryIgnored`
 
