@@ -91,6 +91,39 @@ class TruffleDeoptLoop(config: Config) : TruffleRule(config, "deopt"), RequiresA
     return !calls
   }
 
+  /**
+   * `if (obj.field == null) { transferToInterpreterAndInvalidate(); … }` on a property of an object that isn't a
+   * partial-evaluation constant (not a node): each new object takes the branch and invalidates the shared compiled
+   * code again (TR-DEOPT-STABILITY).
+   */
+  private fun perObjectInitialization(expression: KtIfExpression, condition: KtBinaryExpression): Boolean {
+    if (condition.operationToken != KtTokens.EQEQ && condition.operationToken != KtTokens.EQEQEQ) return false
+    val checked =
+      when {
+        condition.right?.text == "null" -> condition.left
+        condition.left?.text == "null" -> condition.right
+        else -> return false
+      }
+    val then = expression.then ?: return false
+    val statements = (then as? KtBlockExpression)?.statements ?: listOf(then)
+    return analyze(expression) {
+      val property = propertyOf(checked) ?: return@analyze false
+      val holder = property.containingSymbol as? org.jetbrains.kotlin.analysis.api.symbols.KaNamedClassSymbol
+        ?: return@analyze false
+      // Members of objects and companions are statics: initialized once per process.
+      if (holder.classKind.isObject) return@analyze false
+      if (owners.any { isSubtype(holder.defaultType, classId(it)) }) return@analyze false
+      if (statements.none { isInvalidate(it) }) return@analyze false
+      report(
+        expression,
+        "'${property.name}' belongs to a ${holder.name}, not a node: each new object takes this branch and" +
+          " invalidates the shared compiled code again. Initialize it eagerly or behind a boundary without" +
+          " invalidating, or invalidate only when CompilerDirectives.isPartialEvaluationConstant(receiver).",
+      )
+      true
+    }
+  }
+
   override fun visitBlockExpression(expression: KtBlockExpression) {
     super.visitBlockExpression(expression)
     analyze(expression) {
@@ -106,10 +139,16 @@ class TruffleDeoptLoop(config: Config) : TruffleRule(config, "deopt"), RequiresA
     }
   }
 
+  /** Types whose instances are partial-evaluation constants (shared with TruffleCompilationFinalWrite). */
+  private val owners = policy.list("cfwrite.owners")
+
   override fun visitIfExpression(expression: KtIfExpression) {
     super.visitIfExpression(expression)
     val condition = expression.condition as? KtBinaryExpression ?: return
     if (condition.operationToken !in setOf(KtTokens.EXCLEQ, KtTokens.EQEQ, KtTokens.EXCLEQEQEQ, KtTokens.EQEQEQ)) return
+    if (perObjectInitialization(expression, condition)) return
+    // `if (field == null) { invalidate; field = … }` on a node fills the field once: it settles.
+    if (condition.left?.text == "null" || condition.right?.text == "null") return
     val then = expression.then as? KtBlockExpression ?: return
     if (expression.`else` != null) return
     analyze(expression) {

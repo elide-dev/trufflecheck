@@ -350,9 +350,10 @@ Truffle's deliberate re-specialization and typed-read handoffs, aren't reported.
 
 🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-`transferToInterpreterAndInvalidate()` followed only by a `throw` or a plain `return`, or an unbounded
-`@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`). Nothing changes, so the recompiled
-code invalidates again. Since 25.0 the runtime detects these cycles and stops compiling the call target (see
+`transferToInterpreterAndInvalidate()` followed only by a `throw` or a plain `return`, an unbounded
+`@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`), or lazy initialization of a field of
+a non-node object behind an invalidation (`if (obj.field == null) { invalidate; … }`). Nothing changes for the
+compiled code, so it invalidates again: for the lazy field, once per new object. Since 25.0 the runtime detects these cycles and stops compiling the call target (see
 [`DeoptCyclePatterns.md`](https://github.com/elide-dev/graal/blob/gvm-elide-25.5.5-elide.28/truffle/docs/DeoptCyclePatterns.md)).
 
 ---

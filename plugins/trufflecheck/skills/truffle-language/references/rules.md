@@ -226,8 +226,10 @@ too, but on purpose, as the re-specialization handoff and the typed execute/read
 *Warning · Java, Kotlin.*
 
 **Principle.** Every `transferToInterpreterAndInvalidate()` is followed by a state change that makes the recompiled
-code take a different path. Flagged: an invalidation followed only by a `throw` or a plain `return`, and an
-unbounded `@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`).
+code take a different path, and stops recurring. Flagged: an invalidation followed only by a `throw` or a plain
+`return`; an unbounded `@CompilationFinal` value cache (`if (cached != v) { invalidate; cached = v; }`); and lazy
+initialization of a field of an object that isn't a node (a context, a guest object) behind an invalidation (`if
+(obj.field == null) { invalidate; … }`), which invalidates the shared compiled code once per new object.
 
 **Why.** Nothing changes, so the recompiled code invalidates again. Since 25.0 the runtime detects these cycles and
 stops compiling the call target, leaving it in the interpreter.
@@ -253,6 +255,16 @@ Object bounded(Object value) {                    // good: one cached value, the
     }
   }
   return generic ? value : cached;
+}
+
+Object getResource() {                            // in a guest object: invalidate only for a constant receiver
+  if (resource == null) {
+    if (CompilerDirectives.isPartialEvaluationConstant(this)) {
+      CompilerDirectives.transferToInterpreterAndInvalidate();
+    }
+    initializeResource();                         // @TruffleBoundary
+  }
+  return resource;
 }
 ```
 
