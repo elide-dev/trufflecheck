@@ -35,7 +35,7 @@ import javax.lang.model.element.Modifier;
  * initializers, static blocks, initializers of anonymous classes created there, and one hop into
  * constructors and methods of the same file that static initialization calls (e.g. {@code static
  * final Foo INSTANCE = new Foo()} whose constructor reads the clock, or an enum constant's
- * constructor).
+ * constructor). {@code hostvalue.allow} excuses calls whose build-time value is deliberate.
  */
 @BugPattern(
     name = "TruffleHostValueInImageHeap",
@@ -45,6 +45,7 @@ import javax.lang.model.element.Modifier;
 public final class TruffleHostValueInImageHeap extends TruffleChecker
     implements BugChecker.MethodInvocationTreeMatcher, BugChecker.NewClassTreeMatcher {
   private final Matcher<ExpressionTree> calls;
+  private final Matcher<ExpressionTree> allow;
 
   /** For {@link java.util.ServiceLoader}; Error Prone itself injects the flags constructor. */
   public TruffleHostValueInImageHeap() {
@@ -55,6 +56,7 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
   public TruffleHostValueInImageHeap(ErrorProneFlags flags) {
     super(flags, "hostvalue");
     this.calls = Calls.matcher(policy, "hostvalue");
+    this.allow = Calls.optionalMatcher(policy, "hostvalue.allow");
   }
 
   @Override
@@ -72,7 +74,7 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
     if (owner == null || !policy.initializedAtBuildTime(Truffle.binaryName(owner))) {
       return Description.NO_MATCH;
     }
-    if (calls.matches(tree, state)) {
+    if (hostValue(tree, state)) {
       return skip(state) ? Description.NO_MATCH : report(tree);
     }
     // One hop: a constructor or method of this file that static initialization runs.
@@ -83,6 +85,11 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
         "Static initialization calls '" + target.owner.getSimpleName() + "."
             + (target.isConstructor() ? "<init>" : target.getSimpleName()) + "', which reads '"
             + reached + "'.");
+  }
+
+  /** A {@code hostvalue} call or construction not excused by {@code hostvalue.allow}. */
+  private boolean hostValue(ExpressionTree tree, VisitorState state) {
+    return calls.matches(tree, state) && !allow.matches(tree, state);
   }
 
   /**
@@ -158,7 +165,7 @@ public final class TruffleHostValueInImageHeap extends TruffleChecker
       }
 
       private void visit(ExpressionTree call) {
-        if (calls.matches(call, state.withPath(getCurrentPath()))) {
+        if (hostValue(call, state.withPath(getCurrentPath()))) {
           var symbol = ASTHelpers.getSymbol(call);
           found[0] =
               symbol == null

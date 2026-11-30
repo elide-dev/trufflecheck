@@ -1,6 +1,7 @@
 package fixture.heap;
 
 import java.util.Random;
+import java.util.ServiceLoader;
 
 final class Heap {
   static final String HOME = System.getProperty("user.home"); // expect: TruffleHostValueInImageHeap
@@ -17,6 +18,9 @@ final class Heap {
         }
       };
   static final Runnable LAZY = () -> System.nanoTime();
+  // Allowed by the test policy (hostvalue.allow): deliberate build-time values.
+  static final ServiceLoader<Runnable> BACKENDS = ServiceLoader.load(Runnable.class);
+  static final String NEWLINE = System.lineSeparator();
 
   static {
     long now = System.currentTimeMillis(); // expect: TruffleHostValueInImageHeap

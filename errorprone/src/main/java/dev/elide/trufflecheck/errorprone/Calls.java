@@ -24,8 +24,17 @@ final class Calls {
    * Owner#<init>} entries as constructions of the owner or a subclass.
    */
   static Matcher<ExpressionTree> matcher(Policy policy, String key) {
+    return matcher(policy.calls(key));
+  }
+
+  /** As {@link #matcher(Policy, String)}, for an optional key: matches nothing when it is unset. */
+  static Matcher<ExpressionTree> optionalMatcher(Policy policy, String key) {
+    return matcher(policy.optionalCalls(key));
+  }
+
+  private static Matcher<ExpressionTree> matcher(List<Policy.Call> calls) {
     List<Matcher<ExpressionTree>> matchers = new ArrayList<>();
-    for (var call : policy.calls(key)) {
+    for (var call : calls) {
       matchers.add(
           call.constructor()
               ? constructor().forClass(TypePredicates.isDescendantOf(call.owner()))

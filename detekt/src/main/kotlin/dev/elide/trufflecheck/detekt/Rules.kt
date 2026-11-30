@@ -287,7 +287,15 @@ class TruffleBlockingInNode(config: Config) : TruffleRule(config, "blocking"), R
 // TruffleHostValueInImageHeap
 
 class TruffleHostValueInImageHeap(config: Config) : TruffleRule(config, "hostvalue"), RequiresAnalysisApi {
-  private val calls = Calls(policy, "hostvalue")
+  private val reads = Calls(policy, "hostvalue")
+  private val allow = Calls(policy, "hostvalue.allow", optional = true)
+
+  /** A `hostvalue` call not excused by `hostvalue.allow`. */
+  private val calls =
+    object {
+      fun matches(session: KaSession, element: KtElement): Boolean =
+        reads.matches(session, element) && !allow.matches(session, element)
+    }
 
   override fun visitCallExpression(expression: KtCallExpression) {
     super.visitCallExpression(expression)

@@ -446,6 +446,12 @@ properties, clocks, locale, CPU count or randomness. It also flags creating a `R
 The check follows one hop into constructors and methods in the same file. Native Image runs that initializer on the
 build machine and freezes the result into the image heap.
 
+Suppress it, or list the call under `hostvalue.allow` (`Type#method` entries), only where the build machine's value is
+the one the image must carry: a build-time `ServiceLoader.load(…)` that seals the backends linked into the image, or a
+host property that equals the target's, since `native-image` builds for the platform it runs on (`os.name`,
+`os.arch`, `line.separator`). Home and working directories, environment variables, clocks, randomness and machine
+sizes never qualify.
+
 ---
 
 #### `TruffleStaticContextState`
