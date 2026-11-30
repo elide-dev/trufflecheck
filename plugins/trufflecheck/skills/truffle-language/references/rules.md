@@ -469,9 +469,11 @@ boundary. Imports aren't reported, so a reviewed crossing can be suppressed on i
 
 *Error · Java, Kotlin.* Test sources are excluded by default.
 
-**Principle.** Exceptions on runtime paths don't fill in a stack trace. Flagged: a JDK exception created with a
-stack trace, a project exception type that extends one without opting out, and Kotlin's `require`, `check`, `error`
-or `TODO`.
+**Principle.** Exceptions created in compiled code don't fill in a stack trace. Flagged, in compiled code: a JDK
+exception created with a stack trace, a project exception type whose constructor reaches one without opting out, and
+Kotlin's `require`, `check`, `error` or `TODO`. Host-side code (constructors, builders, option parsing) keeps its
+stack traces. `stackful.scope=all` restores the 0.1 behavior: creations everywhere, and project exception types at
+their declaration.
 
 **Why.** Filling in a stack trace walks the stack, and `Throwable.fillInStackTrace` is blocklisted for compiled
 code.
