@@ -258,7 +258,8 @@ compiled code lets `ControlFlowException` and `AbstractTruffleException` through
 
 **Why.** A broad catch swallows guest returns, breaks, guest errors and cancellation.
 
-**Fix.** Catch those two first and rethrow, rethrow the caught exception, or catch a specific type.
+**Fix.** Catch those two first and rethrow, rethrow the caught exception, or catch a specific type. An earlier
+`catch (RuntimeException e) { throw e; }` (any rethrowing clause for a supertype of both) also lets them through.
 
 ```java
 try {

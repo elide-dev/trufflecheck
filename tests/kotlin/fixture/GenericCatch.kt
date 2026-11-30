@@ -37,6 +37,27 @@ class KGenericCatch : Node() {
     return body
   }
 
+  // Issue #9: the RuntimeException clause already rethrows both pass-through types.
+  fun rethrownEarlier(body: () -> Any?): Any? {
+    try {
+      return body()
+    } catch (e: RuntimeException) {
+      throw e
+    } catch (e: Exception) {
+      return null
+    }
+  }
+
+  fun rethrownTooNarrow(body: () -> Any?): Any? {
+    try {
+      return body()
+    } catch (e: IllegalStateException) {
+      throw e
+    } catch (e: Exception) { // expect: TruffleGenericCatch
+      return null
+    }
+  }
+
   @TruffleBoundary
   fun boundary(body: Runnable): Any? {
     try {
