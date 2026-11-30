@@ -274,9 +274,11 @@ parent, so `getRootNode()`, `replace` and DSL-generated code misbehave.
 Flags:
 
 - a loop over `@Children` without `@ExplodeLoop`, which leaves every `children[i].execute` a virtual call;
-- an `@ExplodeLoop` loop bounded by a parameter or local that isn't asserted with `partialEvaluationConstant`, which
-  can explode without bound;
-- `MERGE_EXPLODE` without `CompilerDirectives.mergeExplodeKey`, which 25.5 requires.
+- any loop of an `@ExplodeLoop` method (the annotation covers them all) bounded by a parameter or local that isn't
+  asserted with `partialEvaluationConstant`, which can explode without bound;
+- `MERGE_EXPLODE` without `CompilerDirectives.mergeExplodeKey`, which 25.5 requires;
+- loops of a `MERGE_EXPLODE` method besides its dispatch loop. Move them to their own method with the kind they need,
+  or mark a small helper `@CompilerDirectives.EarlyInline` (25.1+) to let it join the caller's explosion.
 
 ---
 

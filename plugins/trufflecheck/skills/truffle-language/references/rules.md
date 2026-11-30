@@ -76,9 +76,12 @@ children[1] = insert(next);                        // good
 *Warning · Java, Kotlin.*
 
 **Principle.** A loop over `@Children` needs `@ExplodeLoop`, and an exploded loop needs a bound PE can prove
-constant. Flagged: a loop over `@Children` without `@ExplodeLoop`; an `@ExplodeLoop` loop bounded by a parameter or
-local that isn't asserted with `CompilerAsserts.partialEvaluationConstant`; `MERGE_EXPLODE` without
-`CompilerDirectives.mergeExplodeKey`, which 25.5 requires.
+constant. `@ExplodeLoop` covers every loop that starts in the annotated method, not just the one you meant. Flagged: a
+loop over `@Children` without `@ExplodeLoop`; any loop (`for`, `while`, `do`) of an `@ExplodeLoop` method bounded by
+a parameter or local that isn't asserted with `CompilerAsserts.partialEvaluationConstant`; `MERGE_EXPLODE` without
+`CompilerDirectives.mergeExplodeKey`, which 25.5 requires; and every loop of a `MERGE_EXPLODE` method besides its
+dispatch loop (the one calling `mergeExplodeKey`, else the first), since the bytecode strategy applies to helper loops
+too.
 
 **Why.** Unexploded, every `children[i].execute` stays a virtual call. Exploded over a non-constant bound, the loop
 can unroll without limit.
@@ -101,6 +104,10 @@ int asserted(int[] values) {
   …
 }
 ```
+
+Give a fixed-size helper loop its own method with the kind it needs (`FULL_UNROLL`) instead of sharing a
+`MERGE_EXPLODE` method. A small helper that must take part in the caller's explosion can be marked
+`@CompilerDirectives.EarlyInline` (25.1+), which requests early inlining of eligible direct calls.
 
 ### `TruffleNonConstantNodeState`
 

@@ -30,7 +30,9 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
+import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLoopExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
@@ -38,9 +40,9 @@ import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.KtUnaryExpression
+import org.jetbrains.kotlin.psi.KtWhileExpression
 import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 
-private val EXPLODE_LOOP = ClassId.topLevel(FqName("com.oracle.truffle.api.nodes.ExplodeLoop"))
 private val ASSUMPTION = ClassId.topLevel(FqName("com.oracle.truffle.api.Assumption"))
 
 private fun KtExpression.unwrapped(): KtExpression {
@@ -243,9 +245,14 @@ class TruffleChildWriteWithoutInsert(config: Config) : TruffleRule(config, "inse
 // ---------------------------------------------------------------------------------------------------------------------
 // TruffleChildrenLoop
 
+/**
+ * Loops over `@Children` without `@ExplodeLoop`; loops of an `@ExplodeLoop` function (every loop that starts in it)
+ * bounded by an unasserted parameter or local; `MERGE_EXPLODE` without `mergeExplodeKey`, and with loops besides its
+ * dispatch loop (TR-LOOP-EXPLOSION).
+ */
 class TruffleChildrenLoop(config: Config) : TruffleRule(config, "loop"), RequiresAnalysisApi {
-  private fun KaSession.exploded(element: KtElement): Boolean =
-    functionSymbol(element)?.annotations?.contains(EXPLODE_LOOP) == true
+  private fun KaSession.explosion(element: KtElement): String? =
+    explodeKind(element.getStrictParentOfType<KtNamedFunction>())
 
   /** The array a loop range iterates: `xs`, `xs.indices`, `0 until xs.size`, `xs.forEach`. */
   private fun rangeArray(range: KtExpression?): KtExpression? {
@@ -263,6 +270,25 @@ class TruffleChildrenLoop(config: Config) : TruffleRule(config, "loop"), Require
     check(expression, rangeArray(expression.loopRange))
   }
 
+  /** `while (i < n)`, `while (i < xs.size)`: only the exploded-bound check applies. */
+  override fun visitWhileExpression(expression: KtWhileExpression) {
+    super.visitWhileExpression(expression)
+    condition(expression, expression.condition)
+  }
+
+  override fun visitDoWhileExpression(expression: KtDoWhileExpression) {
+    super.visitDoWhileExpression(expression)
+    condition(expression, expression.condition)
+  }
+
+  private fun condition(loop: KtExpression, condition: KtExpression?) {
+    val binary = condition?.unwrapped() as? KtBinaryExpression ?: return
+    if (binary.operationToken !in setOf(KtTokens.LT, KtTokens.LTEQ, KtTokens.GT, KtTokens.GTEQ)) return
+    val bound = binary.right ?: return
+    val exploded = analyze(loop) { explosion(loop) != null }
+    if (exploded) check(loop, rangeArray(bound))
+  }
+
   override fun visitCallExpression(expression: KtCallExpression) {
     super.visitCallExpression(expression)
     val qualified = expression.parent as? KtDotQualifiedExpression ?: return
@@ -274,10 +300,11 @@ class TruffleChildrenLoop(config: Config) : TruffleRule(config, "loop"), Require
   private fun check(loop: KtExpression, array: KtExpression?) {
     array ?: return
     analyze(loop) {
-      if (exploded(loop)) {
+      if (explosion(loop) != null) {
         val reference = array.unwrapped() as? KtNameReferenceExpression ?: return
         val symbol = reference.mainReference.resolveToSymbol() as? KaVariableSymbol ?: return
         if (symbol is KaPropertySymbol && symbol.location != KaSymbolLocation.LOCAL) return
+        if (!boundChecked(loop)) return
         if (!asserted(loop, reference.getReferencedName())) {
           report(loop, "'${reference.getReferencedName()}' bounds an exploded loop but isn't asserted constant.")
         }
@@ -289,6 +316,48 @@ class TruffleChildrenLoop(config: Config) : TruffleRule(config, "loop"), Require
       }
     }
   }
+
+  /** Every loop of an exploded function, except under MERGE_EXPLODE the keyed dispatch loop and the extra loops. */
+  private fun KaSession.boundChecked(loop: KtExpression): Boolean {
+    val function = loop.getStrictParentOfType<KtNamedFunction>() ?: return false
+    val kind = explodeKind(function) ?: return false
+    if (kind != "MERGE_EXPLODE") return true
+    val loops = loops(function)
+    return dispatchLoop(loops) == null && loops.firstOrNull() == loop
+  }
+
+  /** The loops starting in [function], in source order, not counting local functions and classes. */
+  private fun loops(function: KtNamedFunction): List<KtLoopExpression> {
+    val loops = mutableListOf<KtLoopExpression>()
+    function.bodyExpression?.accept(
+      object : KtTreeVisitorVoid() {
+        override fun visitNamedFunction(function: KtNamedFunction) {}
+
+        override fun visitClassOrObject(classOrObject: KtClassOrObject) {}
+
+        override fun visitLoopExpression(loopExpression: KtLoopExpression) {
+          loops += loopExpression
+          super.visitLoopExpression(loopExpression)
+        }
+      },
+    )
+    return loops
+  }
+
+  private fun KaSession.mergeKeyed(element: KtElement): Boolean {
+    var keyed = false
+    element.accept(
+      object : KtTreeVisitorVoid() {
+        override fun visitCallExpression(expression: KtCallExpression) {
+          if (callableName(expression) == "${Truffle.DIRECTIVES}.mergeExplodeKey") keyed = true
+          super.visitCallExpression(expression)
+        }
+      },
+    )
+    return keyed
+  }
+
+  private fun KaSession.dispatchLoop(loops: List<KtLoopExpression>) = loops.firstOrNull { mergeKeyed(it) }
 
   /** `CompilerAsserts.partialEvaluationConstant(name…)` somewhere in the enclosing function. */
   private fun KaSession.asserted(element: KtElement, name: String): Boolean {
@@ -310,19 +379,20 @@ class TruffleChildrenLoop(config: Config) : TruffleRule(config, "loop"), Require
 
   override fun visitNamedFunction(function: KtNamedFunction) {
     super.visitNamedFunction(function)
-    val entry = function.annotationEntries.firstOrNull { it.shortName?.asString() == "ExplodeLoop" } ?: return
-    if (entry.valueArguments.none { it.getArgumentExpression()?.text?.endsWith("MERGE_EXPLODE") == true }) return
     analyze(function) {
-      var keyed = false
-      function.accept(
-        object : KtTreeVisitorVoid() {
-          override fun visitCallExpression(expression: KtCallExpression) {
-            if (callableName(expression) == "${Truffle.DIRECTIVES}.mergeExplodeKey") keyed = true
-            super.visitCallExpression(expression)
-          }
-        },
-      )
-      if (!keyed) {
+      if (explodeKind(function) != "MERGE_EXPLODE") return
+      val loops = loops(function)
+      val dispatch = dispatchLoop(loops) ?: loops.firstOrNull()
+      for (loop in loops) {
+        if (loop == dispatch) continue
+        report(
+          loop,
+          "MERGE_EXPLODE also explodes this loop, which isn't the dispatch loop. Move it to its own function with the" +
+            " explosion kind its control flow needs (FULL_UNROLL for a fixed-size loop); a small dispatch helper that" +
+            " must join the caller's explosion can be marked @CompilerDirectives.EarlyInline (25.1+).",
+        )
+      }
+      if (!mergeKeyed(function)) {
         report(function, "MERGE_EXPLODE loops must mark their merge key with CompilerDirectives.mergeExplodeKey(…).")
       }
     }
