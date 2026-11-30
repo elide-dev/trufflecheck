@@ -21,7 +21,7 @@ the entry says so.
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
-  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`
+  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
 
 ## Node trees
@@ -661,6 +661,28 @@ protected int incrementValue(int value) { return value + 1; }     // good
 ```
 
 Upstream: [`TR-DSL-EXECUTE-ENTRIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-ordinary-helpers-separate-from-dsl-execute-entries--tr-dsl-execute-entries)
+
+### `TruffleInteropSizeNarrowing`
+
+*Warning · Java, Kotlin.*
+
+**When it applies.** Code validates a range against a foreign array, buffer or hash through `InteropLibrary`.
+
+**What goes wrong.** The `long` from `getArraySize`/`getBufferSize`/`getHashSize` is narrowed directly (`(int)`,
+`.toInt()`).
+
+**Why it matters.** A valid foreign object can be larger than `Integer.MAX_VALUE`; narrowing first wraps the size and
+accepts or rejects the wrong ranges.
+
+**How to fix it.** Validate in `long`, and convert with a checked conversion only where an `int` is required.
+
+```java
+int size = (int) arrays.getArraySize(receiver);                         // bad
+long size = arrays.getArraySize(receiver);                               // good
+if (start < 0 || count < 0 || (long) start + count > size) { … }
+```
+
+Upstream: [`TR-INTEROP-ARRAY-SIZE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#preserve-foreign-sizes-and-centralize-trait-selection--tr-interop-array-size)
 
 ## Kotlin only
 

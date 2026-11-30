@@ -11,6 +11,7 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.idea.references.mainReference
@@ -144,4 +145,32 @@ class TruffleExecuteNamedHelper(config: Config) : TruffleRule(config, "executehe
 
   private fun KaSession.isSpecialization(function: KtNamedFunction): Boolean =
     function.symbol.annotations.let { Truffle.SPECIALIZATION in it || Truffle.FALLBACK in it }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleInteropSizeNarrowing
+
+/** `lib.getArraySize(x).toInt()` (or `getBufferSize`/`getHashSize`, to Int, Short, Byte or Char): TR-INTEROP-ARRAY-SIZE. */
+class TruffleInteropSizeNarrowing(config: Config) : TruffleRule(config, "interopsize"), RequiresAnalysisApi {
+  private val interop = ClassId.topLevel(FqName("com.oracle.truffle.api.interop.InteropLibrary"))
+  private val sizes = setOf("getArraySize", "getBufferSize", "getHashSize")
+  private val narrowing = setOf("toInt", "toShort", "toByte", "toChar")
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    val conversion = expression.calleeExpression?.text ?: return
+    if (conversion !in narrowing || expression.valueArguments.isNotEmpty()) return
+    val qualified = expression.parent as? org.jetbrains.kotlin.psi.KtQualifiedExpression ?: return
+    if (qualified.selectorExpression != expression) return
+    val size = (qualified.receiverExpression as? org.jetbrains.kotlin.psi.KtQualifiedExpression)?.selectorExpression
+      as? KtCallExpression ?: qualified.receiverExpression as? KtCallExpression ?: return
+    val name = size.calleeExpression?.text ?: return
+    if (name !in sizes) return
+    analyze(expression) {
+      val resolved = call(size) ?: return
+      val owner = resolved.partiallyAppliedSymbol.symbol.callableId?.classId ?: return
+      val type = findClass(owner)?.defaultType ?: return
+      if (isSubtype(type, interop)) report(qualified, "'$name' is narrowed with $conversion().")
+    }
+  }
 }

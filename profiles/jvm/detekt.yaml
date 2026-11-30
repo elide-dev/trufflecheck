@@ -276,3 +276,5 @@ Truffle:
     active: true
   TruffleExecuteNamedHelper:
     active: true
+  TruffleInteropSizeNarrowing:
+    active: true
