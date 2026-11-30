@@ -20,7 +20,7 @@ object KSystemPropertyOptions {
   fun lookup(): String? = System.getProperty("example.lookup")
 }
 
-val home: String? = System.getenv("EXAMPLE_HOME") // expect: TruffleSystemPropertyOption
+val home: String? = System.getenv("EXAMPLE_HOME") // expect: TruffleSystemPropertyOption expect: TruffleRestrictedApi
 
 // TR-ENV-OPTIONS, after: a declared option, read per context.
 object KDeclaredOptions {

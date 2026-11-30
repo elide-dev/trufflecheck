@@ -19,7 +19,7 @@ the entry says so.
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
   `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TruffleCallWithoutLocation`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
-  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
+  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
   `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
@@ -563,6 +563,33 @@ static final AtomicIntegerFieldUpdater<Counter> COUNT =
 
 var updater = AtomicIntegerFieldUpdater.newUpdater(Counter.class, "count");  // bad: local
 ```
+
+### `TruffleRestrictedApi`
+
+*Warning · Java, Kotlin.*
+
+**When it applies.** The policy names groups of restricted APIs (`restricted.<group>`), each with where it applies
+(language packages or compiled code), allowed classes, and marker annotations.
+
+**What goes wrong.** A restricted API is used outside the allowed classes: by default, host services that bypass the
+`Env` in `language.scope` packages (`hostservice`: `File`, `Files`, `Paths`, `System.getenv`, `System.out`/`err`/`in`,
+`System.exit`, `Runtime.exec`, `ProcessBuilder`, `new Thread`), and `MemorySegment` accessors or layout `VarHandle`s
+in compiled code (`segment`). `reflection`, `unsafe`, `finalization` and `unordered` ship empty, as examples.
+
+**Why it matters.** Host services outside the `Env` ignore the embedder's sandbox; segment accessors compile poorly
+on Native Image; reflection and `Unsafe` need image metadata; finalization runs outside any context; hash order
+isn't reproducible.
+
+**How to fix it.** Use the `Env`: `getPublicTruffleFile`, `getEnvironment`, `out()`/`err()`/`in()`,
+`newProcessBuilder`, `newTruffleThreadBuilder`, `isNativeAccessAllowed`. In compiled code use word operations or
+`byte[]` view `VarHandle`s. Otherwise move the use into an allowed class or mark the declaration.
+
+```java
+var file = new File(path);                        // bad, in language code
+var file = env.getPublicTruffleFile(path);        // good
+```
+
+Upstream: [`TR-FILE-PRIVILEGES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#match-file-access-to-the-operations-resource-authority--tr-file-privileges), [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities), [`TR-NATIVE-PERMISSIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#honor-native-access-permission-when-selecting-a-backend--tr-native-permissions)
 
 ## API hygiene
 

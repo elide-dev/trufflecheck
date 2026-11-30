@@ -89,6 +89,7 @@ public final class Policy {
       "TruffleLegacyProfile", "legacyprofile",
       "TruffleKotlinNodeHazards", "kotlinnode",
       "TruffleCallWithoutLocation", "calllocation",
+      "TruffleRestrictedApi", "restricted",
       "TruffleSystemPropertyOption", "sysprop",
       "TruffleInteropSizeNarrowing", "interopsize",
       "TruffleExecuteNamedHelper", "executehelper",
@@ -99,7 +100,7 @@ public final class Policy {
   }
 
   /** Key families whose members aren't listed in the defaults. */
-  private static final List<String> OPEN_PREFIXES = List.of("deprecated.hint.");
+  private static final List<String> OPEN_PREFIXES = List.of("deprecated.hint.", "restricted.");
 
   /** The rule-name to policy-prefix table ({@code TruffleHostInterop} → {@code hostinterop}). */
   public static Map<String, String> prefixes() {
@@ -345,6 +346,97 @@ public final class Policy {
       out.add(new Call(entry.substring(0, split), entry.substring(split + 1)));
     }
     return List.copyOf(out);
+  }
+
+  /** An API a restriction group names: {@code Type} ({@code member} null), {@code Type#member}. */
+  public record Restricted(String owner, String member) {
+    /** A whole type: its methods and constructors. */
+    public boolean type() {
+      return member == null;
+    }
+
+    /** {@code Type#<init>}, or a whole type. */
+    public boolean constructs() {
+      return member == null || member.equals("<init>");
+    }
+
+    /** Whether a member name matches ({@code *} suffix: a name prefix). */
+    public boolean names(String name) {
+      if (member == null || member.equals("<init>")) return false;
+      return member.endsWith("*") ? name.startsWith(member.substring(0, member.length() - 1)) : member.equals(name);
+    }
+  }
+
+  /** A {@code restricted.<name>} group of TruffleRestrictedApi. */
+  public record RestrictionGroup(
+      String name,
+      List<Restricted> entries,
+      boolean compiled,
+      Set<String> packages,
+      Set<String> allow,
+      Set<String> markers,
+      Set<String> handles,
+      String message) {}
+
+  /**
+   * The active {@code restricted.<name>} groups: those with entries (or handle types), and, for
+   * {@code packages} scope, packages to apply in ({@code .packages}, defaulting to {@code
+   * language.scope}).
+   */
+  public List<RestrictionGroup> restrictionGroups() {
+    var out = new ArrayList<RestrictionGroup>();
+    for (var key : keys("restricted.")) {
+      var name = key.substring("restricted.".length());
+      // `restricted.message` and `restricted.exclude` configure the rule, not a group.
+      if (name.isEmpty() || name.contains(".") || name.equals("message") || name.equals("exclude")) continue;
+      var prefix = key;
+      var entries = new ArrayList<Restricted>();
+      for (var entry : list(prefix)) {
+        var split = entry.indexOf('#');
+        if (split == 0 || split == entry.length() - 1 || entry.indexOf('#', split + 1) >= 0) {
+          throw new IllegalStateException(
+              "Malformed trufflecheck policy entry under " + prefix + ": '" + entry
+                  + "' (expected Type, Type#member or Type#<init>)");
+        }
+        entries.add(
+            split < 0 ? new Restricted(entry, null) : new Restricted(entry.substring(0, split), entry.substring(split + 1)));
+      }
+      var handles = list(prefix + ".handles");
+      if (entries.isEmpty() && handles.isEmpty()) continue;
+      var scope = value(prefix + ".scope", "packages");
+      if (!scope.equals("packages") && !scope.equals("compiled")) {
+        throw new IllegalStateException(
+            "trufflecheck policy: " + prefix + ".scope must be 'packages' or 'compiled', not '" + scope + "'");
+      }
+      var packages = has(prefix + ".packages") ? list(prefix + ".packages") : list("language.scope");
+      if (scope.equals("packages") && packages.isEmpty()) continue;
+      out.add(
+          new RestrictionGroup(
+              name,
+              List.copyOf(entries),
+              scope.equals("compiled"),
+              packages,
+              list(prefix + ".allow"),
+              list(prefix + ".marker"),
+              handles,
+              value(prefix + ".message", message("restricted"))));
+    }
+    return List.copyOf(out);
+  }
+
+  /** Every key starting with {@code prefix}, sorted. */
+  public List<String> keys(String prefix) {
+    return rules.stringPropertyNames().stream().filter(k -> k.startsWith(prefix)).sorted().toList();
+  }
+
+  /** Whether the key is present, even if blank. */
+  public boolean has(String key) {
+    return rules.containsKey(key);
+  }
+
+  /** Whether any class-initialization policy is configured (build-time or run-time entries). */
+  public boolean classInitConfigured() {
+    return !buildTime.isEmpty() || !runTime.isEmpty();
   }
 
   /** A single value, stripped; {@code fallback} when the key is unset or blank. */

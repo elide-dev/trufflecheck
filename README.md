@@ -228,6 +228,7 @@ being silently ignored.
 | `TruffleInteropSizeNarrowing` | `interopsize` | | | |
 | `TruffleSystemPropertyOption` | `sysprop` | | | |
 | `TruffleCallWithoutLocation` | `calllocation` | | | |
+| `TruffleRestrictedApi` | `restricted` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -298,6 +299,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleStaticContextState`](#trufflestaticcontextstate) | 🔴 Error | Java, Kotlin |
 | [`TruffleBlockingInNode`](#truffleblockinginnode) | 🔴 Error | Java, Kotlin |
 | [`TruffleFieldUpdaterConstant`](#trufflefieldupdaterconstant) | 🟠 Warning | Java, Kotlin |
+| [`TruffleRestrictedApi`](#trufflerestrictedapi) | 🟠 Warning | Java, Kotlin |
 | **[API hygiene](#api-hygiene)** | | |
 | [`TruffleHostInterop`](#trufflehostinterop) | 🔴 Error | Java, Kotlin |
 | [`TruffleStackfulException`](#trufflestackfulexception) | 🔴 Error | Java, Kotlin |
@@ -618,6 +620,40 @@ Lock methods are on the runtime-compilation blocklist, and blocking stalls safep
 
 `Atomic*FieldUpdater.newUpdater` or an `Unsafe` offset that doesn't directly initialize a `static final` field. Native
 Image recomputes offsets only in that shape; anything else bakes in the build JVM's offset.
+
+---
+
+#### `TruffleRestrictedApi`
+
+🟠 **Warning** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** A project keeps some APIs to a few reviewed classes, or out of language code or compiled code
+altogether. Each restriction is a named group in the policy (`restricted.<group>`): the APIs, where the group applies
+(`.scope`: `packages`, the `.packages` list defaulting to `language.scope`; or `compiled`), the classes or packages
+allowed to use them (`.allow`), annotations that exempt a declaration (`.marker`), and the message.
+
+**What goes wrong.** Code outside the allowed places calls, constructs, reads or overrides a restricted API. Shipped
+groups:
+
+- `hostservice`, in `language.scope` packages: `java.io.File`, `Files`, `Paths`, `Path.of`, `System.getenv`,
+  `System.out`/`err`/`in`, `System.exit`, `Runtime.exec`, `ProcessBuilder`, `new Thread`;
+- `segment`, in compiled code: `MemorySegment` `get`/`set`/`getAtIndex`/`setAtIndex`, and accesses through
+  `VarHandle`s created by `MemoryLayout`/`ValueLayout`;
+- `reflection`, `unsafe`, `finalization` and `unordered` (hash-ordered collection construction): empty, with the
+  suggested lists in the default policy's comments.
+
+**Why it matters.** Host services that bypass the `TruffleLanguage.Env` escape the embedder's sandbox and I/O policy.
+Native Image compiles segment accessors and layout handles through a generic method-handle path or virtual calls
+(roughly 7 to 70 times slower than `byte[]` view handles in elide-dev/graal#250). Reflection needs reachability
+metadata, `Unsafe` needs offsets Native Image recognizes, finalization runs outside any context, and hash order
+changes between runs.
+
+**How to fix it.** Use the `Env` equivalent: `getPublicTruffleFile` (or `getInternalTruffleFile` for language
+resources), `getEnvironment`, `out`/`err`/`in`, `newProcessBuilder`, `newTruffleThreadBuilder`, and check
+`isNativeAccessAllowed` before a native backend. In compiled code, use word operations or `byte[]` view handles, or
+a boundary. Otherwise move the use into an allowed class, or mark the declaration.
+
+Upstream: [`TR-FILE-PRIVILEGES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#match-file-access-to-the-operations-resource-authority--tr-file-privileges), [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities), [`TR-NATIVE-PERMISSIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#honor-native-access-permission-when-selecting-a-backend--tr-native-permissions)
 
 ### API hygiene
 

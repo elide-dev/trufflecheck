@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
@@ -220,8 +221,7 @@ class TruffleCallWithoutLocation(config: Config) : TruffleRule(config, "callloca
     super.visitCallExpression(expression)
     if (expression.calleeExpression?.text != "call") return
     analyze(expression) {
-      val resolved = call(expression) as? KaFunctionCall<*> ?: return
-      val symbol = resolved.partiallyAppliedSymbol.symbol as? org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
+      val symbol = call(expression)?.partiallyAppliedSymbol?.symbol as? org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
         ?: return
       if (symbol.valueParameters.size != 1 || !symbol.valueParameters[0].isVararg) return
       val owner = symbol.callableId?.classId?.let { findClass(it) }?.defaultType ?: return
@@ -240,5 +240,151 @@ class TruffleCallWithoutLocation(config: Config) : TruffleRule(config, "callloca
       return "this"
     }
     return function.valueParameters.firstOrNull { isNode(it.symbol.returnType) }?.name
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleRestrictedApi
+
+/**
+ * Policy-driven API restrictions in named groups (`restricted.<group>`; see the Error Prone twin and the default
+ * policy for the keys): calls, constructions and field reads of restricted APIs, VarHandle accesses through handles
+ * the group's `.handles` types create, and functions overriding a restricted method, outside the allowed classes and
+ * marked declarations, in the group's packages or in compiled code.
+ */
+class TruffleRestrictedApi(config: Config) : TruffleRule(config, "restricted"), RequiresAnalysisApi {
+  private val groups = policy.restrictionGroups()
+  private val varHandle = ClassId.topLevel(FqName("java.lang.invoke.VarHandle"))
+  private val jdk = setOf("java", "javax", "jdk", "sun", "kotlin")
+
+  private fun KaSession.subtype(id: ClassId?, owner: String): Boolean {
+    // Local and anonymous classes have no stable id to look up.
+    if (id == null || id.isLocal) return false
+    val type = findClass(id)?.defaultType ?: return false
+    return isSubtype(type, classId(owner))
+  }
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    if (groups.isEmpty()) return
+    analyze(expression) {
+      val resolved = call(expression) ?: return
+      val symbol = resolved.partiallyAppliedSymbol.symbol
+      for (group in groups) {
+        val display =
+          if (symbol is org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol) {
+            val created = symbol.containingClassId ?: continue
+            val name = created.asSingleFqName().asString()
+            group.entries().firstOrNull { entry ->
+              entry.constructs() &&
+                (name == entry.owner() ||
+                  (subtype(created, entry.owner()) && !Policy.inPackages(created.packageFqName.asString(), jdk)))
+            }?.let { "new ${created.shortClassName}" }
+          } else {
+            val id = symbol.callableId ?: continue
+            val name = id.callableName.asString()
+            group.entries().firstOrNull { entry ->
+              (entry.type() || entry.names(name)) && subtype(id.classId, entry.owner())
+            }?.let { "${id.classId?.shortClassName}.$name" } ?: handleAccess(expression, id, group)
+          }
+        if (display != null && check(expression, group, display)) return
+      }
+    }
+  }
+
+  /** A VarHandle access through a handle that one of the group's `.handles` types created. */
+  private fun KaSession.handleAccess(
+    expression: KtCallExpression,
+    id: org.jetbrains.kotlin.name.CallableId,
+    group: dev.elide.trufflecheck.Policy.RestrictionGroup,
+  ): String? {
+    if (group.handles().isEmpty() || id.classId != varHandle) return null
+    var receiver = (expression.parent as? KtDotQualifiedExpression)?.takeIf { it.selectorExpression == expression }
+      ?.receiverExpression ?: return null
+    (propertyOf(receiver)?.psi as? org.jetbrains.kotlin.psi.KtProperty)?.initializer?.let { receiver = it }
+    repeat(8) {
+      val call = (receiver as? KtDotQualifiedExpression)?.selectorExpression as? KtCallExpression
+        ?: receiver as? KtCallExpression ?: return null
+      val owner = call(call)?.partiallyAppliedSymbol?.symbol?.callableId ?: return null
+      if (group.handles().any { subtype(owner.classId, it) }) {
+        return "VarHandle.${id.callableName} on a handle from ${owner.classId?.shortClassName}.${owner.callableName}"
+      }
+      if (owner.classId != varHandle) return null
+      receiver = (call.parent as? KtDotQualifiedExpression)?.receiverExpression ?: return null
+    }
+    return null
+  }
+
+  /** `Type#FIELD` entries: reads of a restricted Java field (`System.out`). */
+  override fun visitSimpleNameExpression(expression: org.jetbrains.kotlin.psi.KtSimpleNameExpression) {
+    super.visitSimpleNameExpression(expression)
+    if (groups.isEmpty() || expression !is KtNameReferenceExpression) return
+    if (expression.parent is KtCallExpression) return
+    analyze(expression) {
+      val symbol = expression.mainReference.resolveToSymbol() as? org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
+        ?: return
+      val id = symbol.callableId ?: return
+      val owner = id.classId?.asSingleFqName()?.asString() ?: return
+      val name = id.callableName.asString()
+      for (group in groups) {
+        if (group.entries().any { it.names(name) && it.owner() == owner } &&
+          check(expression, group, "${id.classId?.shortClassName}.$name")) {
+          return
+        }
+      }
+    }
+  }
+
+  /** Functions overriding a restricted method, and Kotlin's `finalize()` convention for `Object#finalize`. */
+  override fun visitNamedFunction(function: KtNamedFunction) {
+    super.visitNamedFunction(function)
+    if (groups.isEmpty()) return
+    val name = function.name ?: return
+    analyze(function) {
+      val overridden = function.symbol.allOverriddenSymbols.mapNotNull { it.callableId }.toList()
+      for (group in groups) {
+        if (group.compiled()) continue
+        val entry = group.entries().firstOrNull { entry ->
+          entry.names(name) &&
+            (overridden.any { it.classId?.asSingleFqName()?.asString() == entry.owner() } ||
+              (entry.owner() == "java.lang.Object" && name == "finalize" && function.valueParameters.isEmpty()))
+        } ?: continue
+        if (check(function, group, "an override of ${entry.owner().substringAfterLast('.')}.$name")) return
+      }
+    }
+  }
+
+  /** Applies the group's scope, allow list and markers, and reports; whether it reported. */
+  private fun KaSession.check(
+    element: KtElement,
+    group: dev.elide.trufflecheck.Policy.RestrictionGroup,
+    display: String,
+  ): Boolean {
+    if (group.compiled()) {
+      if (!inPartialEvaluation(element)) return false
+    } else if (!Policy.inPackages(element.containingKtFile.packageFqName.asString(), group.packages())) {
+      return false
+    }
+    var current: com.intellij.psi.PsiElement? = element
+    while (current != null) {
+      if (current is KtClassOrObject) {
+        val fq = current.fqName?.asString()
+        if (fq != null && Policy.inPackages(fq, group.allow())) return false
+      }
+      if (current is org.jetbrains.kotlin.psi.KtDeclaration && current !is org.jetbrains.kotlin.psi.KtParameter &&
+        group.markers().isNotEmpty()) {
+        val annotations = runCatching { current.symbol.annotations.mapNotNull { it.classId?.asSingleFqName()?.asString() } }
+          .getOrDefault(emptyList())
+        if (annotations.any { it in group.markers() }) return false
+      }
+      current = current.parent
+    }
+    report(
+      dev.detekt.api.Finding(
+        dev.detekt.api.Entity.from(element),
+        "'$display' is restricted (${group.name()}). ${group.message()}",
+      ),
+    )
+    return true
   }
 }
