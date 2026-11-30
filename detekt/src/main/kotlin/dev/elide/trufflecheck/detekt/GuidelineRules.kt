@@ -7,12 +7,25 @@ package dev.elide.trufflecheck.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.RequiresAnalysisApi
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue
+import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
+import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
+import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 
 // Rules for the upstream Truffle guidelines (truffle/docs/TruffleGuidelines.md).
 
@@ -43,4 +56,57 @@ class TrufflePeConstantQueryIgnored(config: Config) : TruffleRule(config, "pecon
       }
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleInlinedNodeTarget
+
+/**
+ * `this` passed as the node of an inlined profile or inlined node in a DSL specialization or exported message
+ * (TR-INLINING-TARGET). Inlined means: an `InlinedProfile` receiver, a `@Cached(inline = true)` parameter, or a
+ * `@Cached` parameter whose type is `@GenerateInline(inlineByDefault = true)`; other cached nodes are left alone.
+ */
+class TruffleInlinedNodeTarget(config: Config) : TruffleRule(config, "inlinetarget"), RequiresAnalysisApi {
+  private val inlinedProfile = ClassId.topLevel(FqName("com.oracle.truffle.api.profiles.InlinedProfile"))
+  private val cached = ClassId.topLevel(FqName("com.oracle.truffle.api.dsl.Cached"))
+  private val generateInline = ClassId.topLevel(FqName("com.oracle.truffle.api.dsl.GenerateInline"))
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    val self = expression.valueArguments.mapNotNull { it.getArgumentExpression() as? KtThisExpression }.firstOrNull()
+      ?: return
+    if (self.labelQualifier != null) return
+    val function = expression.getStrictParentOfType<KtNamedFunction>() ?: return
+    analyze(expression) {
+      val annotations = function.symbol.annotations
+      if (!(Truffle.SPECIALIZATION in annotations || Truffle.FALLBACK in annotations ||
+          Truffle.EXPORT_MESSAGE in annotations)) {
+        return
+      }
+      val resolved = call(expression) as? KaFunctionCall<*> ?: return
+      val parameter = resolved.valueArgumentMapping[self] ?: return
+      if (!isNode(parameter.returnType)) return
+      val receiver = (expression.parent as? KtDotQualifiedExpression)?.takeIf { it.selectorExpression == expression }
+        ?.receiverExpression ?: return
+      val kind = inlined(receiver, function) ?: return
+      report(self, "'this' is passed as the node of $kind.")
+    }
+  }
+
+  private fun KaSession.inlined(receiver: KtExpression, function: KtNamedFunction): String? {
+    if (isSubtype(receiver.expressionType, inlinedProfile)) return "an inlined profile"
+    val reference = receiver as? KtNameReferenceExpression ?: return null
+    val parameter = reference.mainReference.resolveToSymbol() as? KaValueParameterSymbol ?: return null
+    if ((parameter.psi as? KtParameter)?.ownerFunction != function) return null
+    val annotation = parameter.annotations[cached].firstOrNull() ?: return null
+    val inline = annotation.arguments.firstOrNull { it.name.asString() == "inline" }?.let { constant(it.expression) }
+    if (inline != null) return if (inline == true) "an inlined node" else null
+    val generate = (parameter.returnType as? KaClassType)?.symbol?.annotations?.get(generateInline)?.firstOrNull()
+      ?: return null
+    val value = generate.arguments.firstOrNull { it.name.asString() == "value" }?.let { constant(it.expression) }
+    val byDefault = generate.arguments.firstOrNull { it.name.asString() == "inlineByDefault" }?.let { constant(it.expression) }
+    return if (value != false && byDefault == true) "an inlined node" else null
+  }
+
+  private fun constant(value: KaAnnotationValue): Any? = (value as? KaAnnotationValue.ConstantValue)?.value?.value
 }

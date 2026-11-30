@@ -17,7 +17,7 @@ the entry says so.
 - [Compilation and deoptimization](#compilation-and-deoptimization): `TruffleCompilationFinalDimensions`,
   `TruffleCompilationFinalWrite`, `TruffleMissingBoundary`, `TruffleSkippedException`, `TruffleDeoptLoop`,
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
-  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TrufflePeConstantQueryIgnored`
+  `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
   `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
@@ -437,6 +437,38 @@ CompilerAsserts.partialEvaluationConstant(fieldKind);        // good: compilatio
 ```
 
 Upstream: [`TR-PE-ASSERTIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#assert-required-partial-evaluation-constants-instead-of-ignoring-a-query--tr-pe-assertions)
+
+### `TruffleInlinedNodeTarget`
+
+*Error · Java, Kotlin.*
+
+**When it applies.** A DSL specialization or exported message uses an inlined profile or an inlined node.
+
+**What goes wrong.** Java `this` is passed as the helper's node argument.
+
+**Why it matters.** The node argument selects the storage of the inlined helper's state, and the DSL may keep that
+state in generated specialization data rather than the enclosing node.
+
+**How to fix it.** Bind the node with `@Bind Node node` (or forward an inlined node's own `Node` parameter) and pass
+that. Only helpers known to be inlined are checked: `Inlined*Profile` receivers, `@Cached(inline = true)` parameters,
+and `@Cached` parameters whose type is `@GenerateInline(inlineByDefault = true)`.
+
+```java
+@Specialization(guards = "key == cachedKey", limit = "3")
+Object lookup(Object key, @Cached("key") Object cachedKey, @Cached InlinedBranchProfile missing) {
+  missing.enter(this);                                          // bad
+  …
+}
+
+@Specialization(guards = "key == cachedKey", limit = "3")
+static Object lookup(Object key, @Bind Node node, @Cached("key") Object cachedKey,
+    @Cached InlinedBranchProfile missing) {
+  missing.enter(node);                                          // good
+  …
+}
+```
+
+Upstream: [`TR-INLINING-TARGET`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#pass-the-actual-storage-node-to-inlined-helpers--tr-inlining-target)
 
 ## Native Image
 

@@ -55,6 +55,7 @@ class TruffleRules : RuleSetProvider {
         ::TruffleFieldUpdaterConstant,
         ::TruffleDeclaredType,
         ::TruffleKotlinNodeHazards,
+        ::TruffleInlinedNodeTarget,
         ::TrufflePeConstantQueryIgnored,
       ),
     )
