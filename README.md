@@ -304,9 +304,11 @@ DSL's own `VerifyCompilationFinal` suppression key.
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-A write to a `@CompilationFinal` field (or an element within its `dimensions`) outside construction, not preceded by
-`transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`. Compiled code folded the old value. A plain
-`transferToInterpreter()` deoptimizes but doesn't invalidate.
+A write to a node's `@CompilationFinal` field (or an element within its `dimensions`) outside construction, not
+preceded by `transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`, and not in a `catch
+(SlowPathException …)` handler. Compiled code folded the old value. A plain `transferToInterpreter()` deoptimizes but
+doesn't invalidate. Fields of non-node objects fold only through a constant receiver and aren't checked;
+`cfwrite.owners` adds types whose instances are constants.
 
 ---
 

@@ -19,6 +19,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
+import com.sun.tools.javac.code.Symbol;
 import javax.inject.Inject;
 
 /**
@@ -26,6 +27,13 @@ import javax.inject.Inject;
  * within their declared dimensions, outside constructors and initializers, without a dominating
  * {@code transferToInterpreterAndInvalidate()} or {@code Assumption.invalidate()}. Compiled code
  * has folded the old value; changing it without invalidating leaves that code wrong.
+ *
+ * <p>Only fields of {@code cfwrite.owners} (nodes by default) are checked: partial evaluation folds
+ * a {@code @CompilationFinal} field only through a constant receiver, and a node is one. Fields of
+ * context objects, guest objects or builders fold only where their receiver happens to be constant,
+ * and invalidating shared code once per object is its own bug (TR-DEOPT-STABILITY), so a one-time
+ * initializer of a fresh object is not reported. Writes in a {@code catch (SlowPathException …)}
+ * handler are already past a deoptimizing, invalidating throw.
  */
 @BugPattern(
     name = "TruffleCompilationFinalWrite",
@@ -37,6 +45,8 @@ public final class TruffleCompilationFinalWrite extends TruffleChecker
         BugChecker.UnaryTreeMatcher {
   private static final String ASSUMPTION = "com.oracle.truffle.api.Assumption";
 
+  private final java.util.Set<String> owners;
+
   /** For {@link java.util.ServiceLoader}; Error Prone itself injects the flags constructor. */
   public TruffleCompilationFinalWrite() {
     this(ErrorProneFlags.empty());
@@ -45,6 +55,15 @@ public final class TruffleCompilationFinalWrite extends TruffleChecker
   @Inject
   public TruffleCompilationFinalWrite(ErrorProneFlags flags) {
     super(flags, "cfwrite");
+    this.owners = policy.list("cfwrite.owners");
+  }
+
+  /** Whether the field's declaring class is one whose instances partial evaluation treats as constants. */
+  private boolean constantOwner(Symbol.VarSymbol field, VisitorState state) {
+    for (var owner : owners) {
+      if (Truffle.isSubtype(field.owner.type, owner, state)) return true;
+    }
+    return false;
   }
 
   @Override
@@ -71,10 +90,13 @@ public final class TruffleCompilationFinalWrite extends TruffleChecker
     var field = Truffle.field(root.root());
     if (field == null) return Description.NO_MATCH;
     var dimensions = Truffle.compilationFinalDimensions(field, state);
-    if (dimensions == null) return Description.NO_MATCH;
+    if (dimensions == null || !constantOwner(field, state)) return Description.NO_MATCH;
     // Element stores past the declared constant depth aren't folded.
     if (root.depth() > 0 && dimensions >= 0 && root.depth() > dimensions) return Description.NO_MATCH;
-    if (Truffle.inInitializerOf(state.getPath(), field.owner) || exempt(state) || skip(state)) {
+    if (Truffle.inInitializerOf(state.getPath(), field.owner)
+        || exempt(state)
+        || Truffle.inSlowPathHandler(state.getPath(), state)
+        || skip(state)) {
       return Description.NO_MATCH;
     }
     if (Truffle.precededBy(state.getPath(), s -> Truffle.containsStatement(s, x -> invalidates(x, state)))) {

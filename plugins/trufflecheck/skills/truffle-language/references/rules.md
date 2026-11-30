@@ -139,8 +139,13 @@ array. The rule honors the DSL's own `VerifyCompilationFinal` suppression key.
 
 *Error · Java, Kotlin.*
 
-**Principle.** A write to a `@CompilationFinal` field (or an element within its `dimensions`) outside construction
-is preceded by `transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`.
+**Principle.** A write to a node's `@CompilationFinal` field (or an element within its `dimensions`) outside
+construction is preceded by `transferToInterpreterAndInvalidate()` or `Assumption.invalidate()`. Writes in a
+`catch (SlowPathException …)` handler (including `UnexpectedResultException`) count as invalidated: that throw already
+deoptimized and invalidated the compiled caller. Fields of other objects (contexts, guest objects, builders) aren't
+checked: they fold only through a constant receiver, and invalidating shared code once per object is its own bug
+(see `TruffleDeoptLoop`). `cfwrite.owners` adds types whose instances are partial-evaluation constants, such as the
+project's `TruffleLanguage` subclass.
 
 **Why.** Compiled code folded the old value. A plain `transferToInterpreter()` deoptimizes this activation but
 doesn't invalidate the code, so other activations keep the stale constant.

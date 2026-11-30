@@ -8,6 +8,7 @@ package dev.elide.trufflecheck.errorprone;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
@@ -47,6 +48,7 @@ final class Truffle {
   static final String EXPORT_MESSAGE = "com.oracle.truffle.api.library.ExportMessage";
   static final String GENERATED_BY = "com.oracle.truffle.api.dsl.GeneratedBy";
   static final String VIRTUAL_FRAME = "com.oracle.truffle.api.frame.VirtualFrame";
+  static final String SLOW_PATH_EXCEPTION = "com.oracle.truffle.api.nodes.SlowPathException";
 
   private Truffle() {}
 
@@ -150,6 +152,8 @@ final class Truffle {
           if (isTransfer(statement, state)) return false;
         }
       }
+      // A SlowPathException (or UnexpectedResultException) handler: compiled code deoptimizes at the throw.
+      if (method == null && slowPathHandler(tree, child, state)) return false;
       if (method == null
           && tree instanceof IfTree branch
           && ((branch.getThenStatement() == child && interpreterOnly(branch.getCondition(), state))
@@ -186,6 +190,37 @@ final class Truffle {
         || (ASTHelpers.hasAnnotation(type, EXPORT_MESSAGE, state) && !symbol.isStatic())
         || (ASTHelpers.hasAnnotation(type, EXPORT_LIBRARY, state)
             && ASTHelpers.hasAnnotation(symbol, EXPORT_MESSAGE, state));
+  }
+
+  /**
+   * Whether {@code child} is the block of a catch clause for {@code SlowPathException} (which
+   * includes {@code UnexpectedResultException}): Graal never handles these in compiled code, so the
+   * throw deoptimizes and invalidates, and the handler only runs in the interpreter.
+   */
+  private static boolean slowPathHandler(Tree tree, Tree child, VisitorState state) {
+    if (!(tree instanceof CatchTree clause) || clause.getBlock() != child) return false;
+    var type = ASTHelpers.getType(clause.getParameter().getType());
+    if (type instanceof Type.UnionClassType union) {
+      for (var alternative : union.getAlternativeTypes()) {
+        if (!isSubtype(alternative, SLOW_PATH_EXCEPTION, state)) return false;
+      }
+      return true;
+    }
+    return isSubtype(type, SLOW_PATH_EXCEPTION, state);
+  }
+
+  /** Inside the handler of a {@code catch (SlowPathException …)} in the enclosing method. */
+  static boolean inSlowPathHandler(TreePath path, VisitorState state) {
+    Tree child = path.getLeaf();
+    for (var parent = path.getParentPath(); parent != null; parent = parent.getParentPath()) {
+      var tree = parent.getLeaf();
+      if (tree instanceof MethodTree || tree instanceof ClassTree || tree instanceof LambdaExpressionTree) {
+        return false;
+      }
+      if (slowPathHandler(tree, child, state)) return true;
+      child = tree;
+    }
+    return false;
   }
 
   /** A method that opens with {@code CompilerAsserts.neverPartOfCompilation()}. */

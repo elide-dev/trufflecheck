@@ -56,6 +56,7 @@ internal object Truffle {
   val SYNCHRONIZED = id("kotlin.jvm.Synchronized")
   val THROWABLE = id("java.lang.Throwable")
   val KOTLIN_THROWABLE = id("kotlin.Throwable")
+  val SLOW_PATH_EXCEPTION = id("com.oracle.truffle.api.nodes.SlowPathException")
   const val DIRECTIVES = "com.oracle.truffle.api.CompilerDirectives"
   const val ASSERTS = "com.oracle.truffle.api.CompilerAsserts"
   const val HOST_DIRECTIVES = "com.oracle.truffle.api.HostCompilerDirectives"
@@ -192,6 +193,8 @@ internal fun KaSession.inPartialEvaluation(element: KtElement): Boolean {
           return false
         }
       }
+      // A SlowPathException (or UnexpectedResultException) handler: compiled code deoptimizes at the throw.
+      if (slowPathHandler(parent, child)) return false
       // Arguments of `shouldNotReachHere(…)`, and lambdas handed to `interpreterOnly(…)`, never compile.
       if (parent is KtCallExpression && parent != element &&
         isDirective(parent, Truffle.DIRECTIVES, "shouldNotReachHere", "interpreterOnly")) {
@@ -218,6 +221,29 @@ internal fun KaSession.inPartialEvaluation(element: KtElement): Boolean {
   return symbol.annotations.contains(Truffle.EXPORT_MESSAGE) ||
     symbol.annotations.contains(Truffle.SPECIALIZATION) ||
     symbol.annotations.contains(Truffle.FALLBACK)
+}
+
+/**
+ * Whether [child] is the body of a `catch (e: SlowPathException)` (which includes `UnexpectedResultException`): Graal
+ * never handles these in compiled code, so the throw deoptimizes and invalidates, and the handler only runs in the
+ * interpreter.
+ */
+private fun KaSession.slowPathHandler(parent: com.intellij.psi.PsiElement, child: com.intellij.psi.PsiElement): Boolean {
+  if (parent !is org.jetbrains.kotlin.psi.KtCatchClause || parent.catchBody != child) return false
+  return isSubtype(parent.catchParameter?.symbol?.returnType, Truffle.SLOW_PATH_EXCEPTION)
+}
+
+/** Inside the handler of a `catch (e: SlowPathException)` in the enclosing function. */
+internal fun KaSession.inSlowPathHandler(element: KtElement): Boolean {
+  var child: com.intellij.psi.PsiElement = element
+  var parent = element.parent
+  while (parent != null && parent !is KtNamedFunction && parent !is KtPropertyAccessor && parent !is KtClassOrObject &&
+    parent !is org.jetbrains.kotlin.psi.KtLambdaExpression) {
+    if (slowPathHandler(parent, child)) return true
+    child = parent
+    parent = parent.parent
+  }
+  return false
 }
 
 /** Whether a statement before [element], in any enclosing block up to the function, satisfies [test]. */

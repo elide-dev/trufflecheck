@@ -69,7 +69,14 @@ private fun KaSession.hasBoundary(element: KtElement): Boolean =
 // ---------------------------------------------------------------------------------------------------------------------
 // TruffleCompilationFinalWrite
 
+/**
+ * Writes to `@CompilationFinal` state of `cfwrite.owners` (nodes by default) without invalidating first. Fields of
+ * other objects fold only through a constant receiver, so they aren't checked (TR-DEOPT-STABILITY); writes in a
+ * `catch (e: SlowPathException)` handler are past a deoptimizing, invalidating throw.
+ */
 class TruffleCompilationFinalWrite(config: Config) : TruffleRule(config, "cfwrite"), RequiresAnalysisApi {
+  private val owners = policy.list("cfwrite.owners")
+
   override fun visitBinaryExpression(expression: KtBinaryExpression) {
     super.visitBinaryExpression(expression)
     if (expression.operationToken !in KtTokens.ALL_ASSIGNMENTS) return
@@ -88,8 +95,10 @@ class TruffleCompilationFinalWrite(config: Config) : TruffleRule(config, "cfwrit
       val property = propertyOf(root) ?: return
       val dimensions = compilationFinalDimensions(property) ?: return
       if (depth > 0 && dimensions >= 0 && depth > dimensions) return
+      val holder = property.containingSymbol as? org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol ?: return
+      if (owners.none { isSubtype(holder.defaultType, classId(it)) }) return
       val owner = (property.psi as? KtElement)?.getStrictParentOfType<KtClassOrObject>()
-      if (inInitializerOf(write, owner) || hasBoundary(write)) return
+      if (inInitializerOf(write, owner) || hasBoundary(write) || inSlowPathHandler(write)) return
       val body = write.getStrictParentOfType<KtNamedFunction>()?.bodyBlockExpression
       if (isDirectiveCall(body?.statements?.firstOrNull(), Truffle.ASSERTS, "neverPartOfCompilation")) return
       if (precededBy(write) { statement -> containsStatement(statement) { invalidates(it) } }) return
