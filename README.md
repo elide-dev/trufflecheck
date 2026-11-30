@@ -9,7 +9,8 @@ Static analysis rules and strictness profiles for
 [Truffle](https://www.graalvm.org/latest/graalvm-as-a-platform/language-implementation-framework/) languages that ship
 as **GraalVM Native Image** (SubstrateVM) binaries.
 
-[Get it](#get-it) · [Use the rules](#use-the-rules) · [Rule catalog](#rule-catalog) · [Profiles](#profiles) ·
+[Get it](#get-it) · [Use the rules](#use-the-rules) · [Upgrading from 0.1.x](#upgrading-from-01x) ·
+[Rule catalog](#rule-catalog) · [Profiles](#profiles) ·
 [Develop](#develop)
 
 ---
@@ -255,6 +256,50 @@ Keys shared by several rules: `language.scope` (the language packages scoped rul
 > Every default, including the call lists behind each rule, is in
 > [`policy.properties`](policy/src/main/resources/META-INF/trufflecheck/policy.properties). Any rule can also skip
 > paths with `<rule>.exclude=<regex>`.
+
+## Upgrading from 0.1.x
+
+Defaults changed to cut false positives; most findings that disappear were on code partial evaluation never reaches.
+Where a key restores the old behavior, it's given.
+
+**Changed defaults**
+
+| What changed | 0.1 behavior back |
+| :--- | :--- |
+| `TruffleStackfulException` reports creations in compiled code only, including project exception types created there; the declaration-site finding for project types is only reported under `all`. | `stackful.scope=all` |
+| `TruffleSkippedException` no longer reports `SlowPathException` and `UnexpectedResultException`. | `skipped+=com.oracle.truffle.api.nodes.SlowPathException,com.oracle.truffle.api.nodes.UnexpectedResultException` |
+| Compiled code excludes constructors, overrides of metadata methods (`toString`, `getName`, `getQualifiedName`, `getDebugProperties`, `getDescription`), and `catch (SlowPathException …)` handlers. | `compiled.metadata=` (constructors and handlers have no key) |
+| `TruffleCompilationFinalWrite` checks only fields of nodes, and accepts writes in `catch (SlowPathException …)` handlers. | `cfwrite.owners=java.lang.Object` |
+| `TruffleStaticContextState` accepts a static field initialized with `getUncached()`. | none |
+| `TruffleBytecodeSwitch` skips `@TruffleBoundary` methods and `@ExplodeLoop` methods other than `MERGE_EXPLODE`. | none |
+| `TruffleGenericCatch` accepts an earlier rethrowing clause for a supertype of both pass-through types. | none |
+| `TruffleChildrenLoop` checks `while`/`do` loops of `@ExplodeLoop` methods too, reports extra loops in a `MERGE_EXPLODE` method, and no longer holds the keyed dispatch loop to a constant bound. | none |
+| `TruffleDeoptLoop` reports lazy initialization of non-node fields behind an invalidation, and no longer reports `if (field == null) { invalidate; field = … }` on a node. | none |
+| `hostinterop.scope`, when unset, is `language.scope`. | set `hostinterop.scope` |
+| Default messages say what goes wrong, why, and how to fix it. | none |
+
+**New rules**
+
+| Rule | Profile | Scope |
+| :--- | :--- | :--- |
+| `TrufflePeConstantQueryIgnored` | 🔴 Error | everywhere |
+| `TruffleInlinedNodeTarget` | 🔴 Error | DSL specializations, exported messages |
+| `TruffleExecuteNamedHelper` | 🟠 Warning | DSL nodes |
+| `TruffleInteropSizeNarrowing` | 🟠 Warning | everywhere |
+| `TruffleSystemPropertyOption` | 🟠 Warning | `language.scope` (inactive while empty) |
+| `TruffleRestrictedApi` | 🟠 Warning | `hostservice`: `language.scope` (inactive while empty); `segment`: compiled code |
+| `TruffleRuntimeInitConstant` | 🟠 Warning | only with `classinit.*` configured |
+| `TruffleBuildTimeMutableStatic` | 🟠 Warning | only with `classinit.*` configured |
+| `TruffleCallWithoutLocation` | off (opt-in) | outside compiled code |
+| `TruffleMutableNodeField` | off (opt-in) | nodes |
+
+Turn a new rule off with `-Xep:<Rule>:OFF` or `active: false` while you work through its findings.
+
+**New policy keys:** `language.scope`, `stackful.scope`, `compiled.metadata`, `cfwrite.owners`, `hostvalue.allow`,
+`sysprop`, `restricted.<group>` and its `.scope`, `.packages`, `.allow`, `.marker`, `.handles` and `.message`,
+`layoutinit`, `mutablestatic` and `mutablestatic.marker`, `mutablenode.marker`. Keys can also be passed as
+`-XepOpt:Trufflecheck:<key>=<value>`, rule names work as aliases for prefixes, and unknown keys are reported on
+standard error.
 
 ## Rule catalog
 
