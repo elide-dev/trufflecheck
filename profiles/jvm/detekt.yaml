@@ -270,3 +270,5 @@ Truffle:
     active: true
   TruffleKotlinNodeHazards:
     active: true
+  TrufflePeConstantQueryIgnored:
+    active: true

@@ -10,7 +10,7 @@ skill="$root/plugins/trufflecheck/skills/truffle-language"
 reference="$skill/references/rules.md"
 
 # Truffle API names the skill may mention that aren't rule ids.
-api="TruffleBoundary TruffleObject TruffleSafepoint TruffleLanguage TruffleContext TruffleFeature"
+api="TruffleBoundary TruffleObject TruffleSafepoint TruffleLanguage TruffleContext TruffleFeature TruffleFile TruffleString TruffleGuidelines"
 
 rules="$(
   {

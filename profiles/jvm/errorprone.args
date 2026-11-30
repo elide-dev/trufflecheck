@@ -20,6 +20,7 @@
 -Xep:TruffleNonConstantNodeState:ERROR
 -Xep:TruffleGenericCatch:ERROR
 -Xep:TruffleDslSuppressions:ERROR
+-Xep:TrufflePeConstantQueryIgnored:ERROR
 -Xep:TruffleChildrenLoop:WARN
 -Xep:TruffleDeoptLoop:WARN
 -Xep:TruffleGuestLoop:WARN
