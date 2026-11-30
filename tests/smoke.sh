@@ -104,6 +104,10 @@ checks="-XepDisableAllChecks"
 for rule in $(sed 's/.*\.//' "$root/errorprone/src/main/resources/META-INF/services/com.google.errorprone.bugpatterns.BugChecker"); do
   checks+=" -Xep:$rule:ERROR"
 done
+# Opt-in rules (OFF in the shipped profile) stay off unless a variant's errorprone.flags turns them on.
+for rule in $(sed -n 's/^-Xep:\(Truffle[A-Za-z]*\):OFF$/\1/p' "$root/profiles/jvm/errorprone.args"); do
+  checks+=" -Xep:$rule:OFF"
+done
 
 # run_errorprone <base> <policy> <label> [extra Error Prone flags]: compiles <base>/java, compares with its markers.
 run_errorprone() {
@@ -195,7 +199,8 @@ run_detekt "$tests" "$tests/policy.properties" "detekt"
 # Policy variants: tests/variants/<name>/ holds policy.properties (its own overlay over the bundled defaults),
 # optional errorprone.flags (extra Error Prone options), optional expect-log (lines the Error Prone run must print),
 # optional detekt.yaml (layered over the shipped detekt profile), and java/ and kotlin/ fixtures checked under that
-# policy. Error Prone runs every trufflecheck rule at ERROR, opt-in or not.
+# policy. Error Prone runs every trufflecheck rule at ERROR except the profile's opt-in (OFF) ones, which a variant
+# switches on in its errorprone.flags.
 for variant in "$tests"/variants/*/; do
   [[ -d "$variant" ]] || continue
   variant="${variant%/}"
