@@ -121,8 +121,9 @@ run_errorprone() {
       -proc:none -cp "$truffle" -d "$out/classes" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
       >"$out/log" 2>&1 || true
   )
-  grep -oE '^[^ :]+\.java:[0-9]+: (error|warning): \[[A-Za-z]+\]' "$out/log" |
-    sed -E 's/^([^:]+):([0-9]+): (error|warning): \[(.*)\]$/\1:\2:\4/' | sort >"$out/got" || true
+  # Suggestion-level findings (a severity a rule sets per finding) print as notes.
+  grep -oE '^[^ :]+\.java:[0-9]+: (error|warning|Note): \[[A-Za-z]+\]' "$out/log" |
+    sed -E 's/^([^:]+):([0-9]+): (error|warning|Note): \[(.*)\]$/\1:\2:\4/' | sort >"$out/got" || true
   expected java java "$base" >"$out/want"
   if [[ ! -s "$out/got" ]]; then
     cat "$out/log" >&2

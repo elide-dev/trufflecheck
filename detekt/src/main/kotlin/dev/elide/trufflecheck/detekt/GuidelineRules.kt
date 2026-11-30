@@ -258,9 +258,9 @@ class TruffleRestrictedApi(config: Config) : TruffleRule(config, "restricted"), 
   private val jdk = setOf("java", "javax", "jdk", "sun", "kotlin")
 
   private fun KaSession.subtype(id: ClassId?, owner: String): Boolean {
+    if (id == null) return false
     // Local and anonymous classes have no stable id to look up.
-    if (id == null || id.isLocal) return false
-    val type = findClass(id)?.defaultType ?: return false
+    val type = runCatching { findClass(id) }.getOrNull()?.defaultType ?: return false
     return isSubtype(type, classId(owner))
   }
 
@@ -455,5 +455,105 @@ class TruffleBuildTimeMutableStatic(config: Config) : TruffleRule(config, "mutab
         }
       report(property, "'${property.name}' $detail.")
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleMutableNodeField
+
+/**
+ * Opt-in. In a node: a `var` property that is none of `@CompilationFinal`, `@Child`, `@Children`; and a `val` array
+ * without `@CompilationFinal(dimensions = …)` (elements don't fold), or one whose elements a function writes
+ * (invocation state). Node-typed and speculation-typed properties are left to their own rules; a
+ * `mutablenode.marker` annotation exempts a property (TR-EXECUTION-STATE, #14).
+ */
+class TruffleMutableNodeField(config: Config) : TruffleRule(config, "mutablenode"), RequiresAnalysisApi {
+  private val markers = policy.list("mutablenode.marker")
+  private val speculation = policy.owners("nodestate")
+
+  override fun visitProperty(property: org.jetbrains.kotlin.psi.KtProperty) {
+    super.visitProperty(property)
+    if (property.isLocal || property.isTopLevel) return
+    val owner = property.getStrictParentOfType<KtClassOrObject>() ?: return
+    if (owner is org.jetbrains.kotlin.psi.KtObjectDeclaration) return
+    check(property, property.isVar, owner)
+  }
+
+  override fun visitParameter(parameter: KtParameter) {
+    super.visitParameter(parameter)
+    if (!parameter.hasValOrVar()) return
+    val owner = parameter.getStrictParentOfType<KtClassOrObject>() ?: return
+    check(parameter, parameter.isMutable, owner)
+  }
+
+  private fun check(declaration: org.jetbrains.kotlin.psi.KtCallableDeclaration, mutable: Boolean, owner: KtClassOrObject) {
+    if (declaration.hasModifier(KtTokens.CONST_KEYWORD)) return
+    analyze(declaration) {
+      if (!extendsNode(owner)) return
+      val symbol =
+        when (declaration) {
+          is org.jetbrains.kotlin.psi.KtProperty -> declaration.symbol as? org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
+          is KtParameter -> declaration.symbol.let { (it as? KaValueParameterSymbol)?.generatedPrimaryConstructorProperty }
+          else -> null
+        } ?: return
+      val annotations = annotationsOf(symbol).mapNotNull { it.classId }
+      if (Truffle.COMPILATION_FINAL in annotations || Truffle.CHILD in annotations || Truffle.CHILDREN in annotations) return
+      if (annotations.any { it.asSingleFqName().asString() in markers }) return
+      val type = symbol.returnType
+      val array = type.isArrayOrPrimitiveArray
+      if (isNode(if (array) type.arrayElementType else type)) return
+      if (speculation.any { isSubtype(type, classId(it)) }) return
+      // Delegated and lazy properties are TruffleKotlinNodeHazards'.
+      if ((declaration as? org.jetbrains.kotlin.psi.KtProperty)?.delegate != null) return
+      val name = declaration.name
+      when {
+        mutable -> report(declaration, "'$name' is a mutable node property: compiled code loads it on every execution.")
+        !array -> return
+        writtenOutsideConstruction(owner, symbol) ->
+          report(
+            declaration,
+            "'$name' is written per execution: invocation state in a node is shared by every activation and context;" +
+              " keep it in a local or the frame.",
+          )
+        else ->
+          report(
+            declaration,
+            "'$name' is an array without @CompilationFinal(dimensions = …): its elements are loads in compiled code." +
+              " If they are fixed after construction, annotate it so they fold; if they're guest storage, mark it with" +
+              " the policy's marker.",
+          )
+      }
+    }
+  }
+
+  /** Whether a function of [owner] (not an initializer) writes elements of [property]. */
+  private fun KaSession.writtenOutsideConstruction(
+    owner: KtClassOrObject,
+    property: org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol,
+  ): Boolean {
+    var written = false
+    for (function in owner.declarations.filterIsInstance<KtNamedFunction>()) {
+      function.bodyExpression?.accept(
+        object : org.jetbrains.kotlin.psi.KtTreeVisitorVoid() {
+          override fun visitClassOrObject(classOrObject: KtClassOrObject) {}
+
+          override fun visitBinaryExpression(expression: org.jetbrains.kotlin.psi.KtBinaryExpression) {
+            super.visitBinaryExpression(expression)
+            if (expression.operationToken !in KtTokens.ALL_ASSIGNMENTS) return
+            val access = expression.left as? org.jetbrains.kotlin.psi.KtArrayAccessExpression ?: return
+            if (propertyOf(access.arrayExpression) == property) written = true
+          }
+
+          override fun visitUnaryExpression(expression: org.jetbrains.kotlin.psi.KtUnaryExpression) {
+            super.visitUnaryExpression(expression)
+            if (expression.operationToken != KtTokens.PLUSPLUS && expression.operationToken != KtTokens.MINUSMINUS) return
+            val access = expression.baseExpression as? org.jetbrains.kotlin.psi.KtArrayAccessExpression ?: return
+            if (propertyOf(access.arrayExpression) == property) written = true
+          }
+        },
+      )
+      if (written) return true
+    }
+    return false
   }
 }

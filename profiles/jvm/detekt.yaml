@@ -289,3 +289,6 @@ Truffle:
     active: true
   TruffleBuildTimeMutableStatic:
     active: true
+  TruffleMutableNodeField:
+    # Opt-in (see the README).
+    active: false

@@ -231,6 +231,7 @@ being silently ignored.
 | `TruffleRestrictedApi` | `restricted` | | | |
 | `TruffleRuntimeInitConstant` | `layoutinit` | | | |
 | `TruffleBuildTimeMutableStatic` | `mutablestatic` | | | |
+| `TruffleMutableNodeField` | `mutablenode` | | | |
 
 Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
 (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
@@ -279,6 +280,7 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 | [`TruffleChildWriteWithoutInsert`](#trufflechildwritewithoutinsert) | 🔴 Error | Java, Kotlin |
 | [`TruffleChildrenLoop`](#trufflechildrenloop) | 🟠 Warning | Java, Kotlin |
 | [`TruffleNonConstantNodeState`](#trufflenonconstantnodestate) | 🔴 Error | Java, Kotlin |
+| [`TruffleMutableNodeField`](#trufflemutablenodefield) | 🟠 Warning (opt-in) | Java, Kotlin |
 | **[Compilation and deoptimization](#compilation-and-deoptimization)** | | |
 | [`TruffleCompilationFinalDimensions`](#trufflecompilationfinaldimensions) | 🔴 Error | Java, Kotlin |
 | [`TruffleCompilationFinalWrite`](#trufflecompilationfinalwrite) | 🔴 Error | Java, Kotlin |
@@ -371,6 +373,33 @@ An `Assumption`, profile, `CallTarget`, `Shape` or `FrameDescriptor` field in a 
 `@CompilationFinal`, or a static profile. Partial evaluation only folds final, `@CompilationFinal`, `@Child` and
 `@Children` fields, so anything else is a real load and a real branch. A static profile is shared by every node and
 profiles nothing.
+
+---
+
+#### `TruffleMutableNodeField`
+
+🟠 **Warning (opt-in)** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Off in the profiles; enable it with `-Xep:TruffleMutableNodeField:WARN` or `active: true`. Many nodes keep a counter
+or a lazily built cache in a plain field on purpose, so expect to mark some fields.
+
+**When it applies.** A node class has instance fields that aren't children or speculation state.
+
+**What goes wrong.** A field is none of `final`, `@CompilationFinal`, `@Child`, `@Children`; or it's a `final` array
+without `@CompilationFinal(dimensions = …)`, reported at suggestion level (an Error Prone note), unless a method
+writes its elements, which is reported like a mutable field.
+
+**Why it matters.** Partial evaluation folds only final, `@CompilationFinal`, `@Child` and `@Children` fields: anything
+else is a memory load on every execution, and array elements without `dimensions` never fold. A node is also shared
+by every activation and, with shared contexts, by every context: invocation state stored in it (a scratch array, an
+intermediate result) breaks under reentrancy and concurrency.
+
+**How to fix it.** Keep per-execution state in locals or the frame. Annotate state that settles after
+specialization (`@CompilationFinal`, `dimensions` for fixed arrays). Mark a field that is mutable on purpose with an
+annotation listed in `mutablenode.marker`. Node-typed fields are `TruffleNodeChildren`'s and speculation types
+`TruffleNonConstantNodeState`'s, so this rule leaves them alone.
+
+Upstream: [`TR-EXECUTION-STATE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-invocation-state-out-of-shared-ast-nodes--tr-execution-state)
 
 ### Compilation and deoptimization
 

@@ -42,6 +42,8 @@
 -Xep:TruffleBuildTimeMutableStatic:WARN
 # Opt-in (see the README): enable with -Xep:TruffleCallWithoutLocation:WARN.
 -Xep:TruffleCallWithoutLocation:OFF
+# Opt-in (see the README): enable with -Xep:TruffleMutableNodeField:WARN.
+-Xep:TruffleMutableNodeField:OFF
 -Xep:NullAway:ERROR
 -XepOpt:NullAway:OnlyNullMarked=true
 -XepOpt:NullAway:JSpecifyMode=true

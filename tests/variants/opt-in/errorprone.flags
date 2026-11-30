@@ -1,1 +1,2 @@
 -Xep:TruffleCallWithoutLocation:ERROR
+-Xep:TruffleMutableNodeField:ERROR

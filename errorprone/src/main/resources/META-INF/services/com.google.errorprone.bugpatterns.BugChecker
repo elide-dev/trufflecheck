@@ -35,3 +35,4 @@ dev.elide.trufflecheck.errorprone.TruffleCallWithoutLocation
 dev.elide.trufflecheck.errorprone.TruffleRestrictedApi
 dev.elide.trufflecheck.errorprone.TruffleRuntimeInitConstant
 dev.elide.trufflecheck.errorprone.TruffleBuildTimeMutableStatic
+dev.elide.trufflecheck.errorprone.TruffleMutableNodeField

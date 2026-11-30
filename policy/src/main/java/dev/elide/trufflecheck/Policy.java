@@ -88,6 +88,7 @@ public final class Policy {
       "TruffleDslSuppressions", "suppressions",
       "TruffleLegacyProfile", "legacyprofile",
       "TruffleKotlinNodeHazards", "kotlinnode",
+      "TruffleMutableNodeField", "mutablenode",
       "TruffleBuildTimeMutableStatic", "mutablestatic",
       "TruffleRuntimeInitConstant", "layoutinit",
       "TruffleCallWithoutLocation", "calllocation",

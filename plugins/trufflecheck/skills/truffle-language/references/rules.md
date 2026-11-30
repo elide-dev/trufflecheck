@@ -13,7 +13,7 @@ the entry says so.
 ## Contents
 
 - [Node trees](#node-trees): `TruffleNodeChildren`, `TruffleChildWriteWithoutInsert`, `TruffleChildrenLoop`,
-  `TruffleNonConstantNodeState`
+  `TruffleNonConstantNodeState`, `TruffleMutableNodeField`
 - [Compilation and deoptimization](#compilation-and-deoptimization): `TruffleCompilationFinalDimensions`,
   `TruffleCompilationFinalWrite`, `TruffleMissingBoundary`, `TruffleSkippedException`, `TruffleDeoptLoop`,
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
@@ -121,6 +121,33 @@ and its guards are real branches. A static profile is shared by every node and p
 
 **Fix.** Make the field `final`, or `@CompilationFinal` if it's set lazily (then see
 `TruffleCompilationFinalWrite`). Give each node its own profile.
+
+### `TruffleMutableNodeField`
+
+*Opt-in warning · Java, Kotlin.*
+
+Off in the profiles; projects opt in.
+
+**When it applies.** A node has instance fields that aren't children or speculation state.
+
+**What goes wrong.** A field is mutable without `@CompilationFinal`; or a `final` array has no
+`@CompilationFinal(dimensions = …)` (a suggestion), or its elements are written per execution.
+
+**Why it matters.** Such fields are loads in compiled code, and a node is shared by every activation: invocation
+state kept in it breaks under reentrancy and concurrent contexts.
+
+**How to fix it.** Use locals or the frame for per-execution state, annotate state that settles, and mark fields
+kept mutable on purpose with the policy's `mutablenode.marker` annotation.
+
+```java
+final class EvaluateNode extends Node {
+  private final Object[] arguments = new Object[2];      // bad: written per execution
+  Object execute(Object a, Object b) { arguments[0] = a; arguments[1] = b; return invokeGuest(arguments); }
+}
+Object execute(Object a, Object b) { return invokeGuest(new Object[] {a, b}); }   // good
+```
+
+Upstream: [`TR-EXECUTION-STATE`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#keep-invocation-state-out-of-shared-ast-nodes--tr-execution-state)
 
 ## Compilation and deoptimization
 
