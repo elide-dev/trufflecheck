@@ -328,8 +328,9 @@ In compiled code, flags:
 - regex, streams, reflection and printing;
 - non-constant string concatenation or interpolation.
 
-The image build fails when blocklisted methods are reachable from runtime-compiled code. Call them from a
-`@TruffleBoundary`. The list mirrors `TruffleFeature`'s blocklist, less its temporary allowlist (`List.get`,
+The image build fails when blocklisted methods are reachable from runtime-compiled code. Call them from the narrowest
+`@TruffleBoundary` that covers the call, a small helper rather than the whole method, so the surrounding code stays
+visible to partial evaluation. The list mirrors `TruffleFeature`'s blocklist, less its temporary allowlist (`List.get`,
 `Iterator.next`, …).
 
 ---

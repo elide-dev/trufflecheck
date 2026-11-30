@@ -189,8 +189,10 @@ reflection and printing; non-constant string concatenation or interpolation.
 **Why.** The image build fails when blocklisted methods are reachable from runtime-compiled code, and PE can't
 inline them usefully anyway.
 
-**Fix.** Move the call into a `@TruffleBoundary` method (or after `transferToInterpreter`). Keep the boundary
-method small and pass it plain values, not the frame. The rule's list mirrors the blocklist less its temporary
+**Fix.** Move the call into a `@TruffleBoundary` method (or after `transferToInterpreter`). Make the boundary as
+narrow as the opaque operation (TR-BOUNDARY-SCOPE): a small helper around just that call, passed plain values, not
+the frame, rather than a boundary on the whole method. Wrapper allocation, checks and data flow around the call stay
+visible to partial evaluation that way. The rule's list mirrors the blocklist less its temporary
 allowlist, so calls such as `List.get` and `Iterator.next` are not flagged; that reflects what the build accepts,
 not that they're fast.
 
