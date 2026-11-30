@@ -56,6 +56,7 @@ class TruffleRules : RuleSetProvider {
         ::TruffleDeclaredType,
         ::TruffleKotlinNodeHazards,
         ::TruffleCallWithoutLocation,
+        ::TruffleRestrictedApi,
         ::TruffleSystemPropertyOption,
         ::TruffleInteropSizeNarrowing,
         ::TruffleExecuteNamedHelper,

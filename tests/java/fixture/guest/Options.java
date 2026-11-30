@@ -9,7 +9,7 @@ import org.graalvm.options.OptionStability;
 /** TR-ENV-OPTIONS, before: read once from the process, the same for every context. */
 final class SystemPropertyOptions {
   static final boolean STRICT_INPUT = Boolean.getBoolean("example.StrictInput"); // expect: TruffleSystemPropertyOption
-  static final String HOME = System.getenv("EXAMPLE_HOME"); // expect: TruffleSystemPropertyOption
+  static final String HOME = System.getenv("EXAMPLE_HOME"); // expect: TruffleSystemPropertyOption expect: TruffleRestrictedApi
   static int depth;
 
   static {
