@@ -11,6 +11,9 @@ import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.util.ASTHelpers;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.VariableTree;
 import java.util.Set;
 import javax.inject.Inject;
@@ -22,7 +25,8 @@ import javax.lang.model.element.Modifier;
  * TruffleContext, the language, threads, thread-locals, call targets, adoptable nodes). Statics are
  * shared by every context and engine in the process, sealed into the image heap under build-time
  * initialization, and break context pre-initialization. Use {@code ContextReference}, {@code
- * LanguageReference}, {@code ContextLocal} or {@code ContextThreadLocal}.
+ * LanguageReference}, {@code ContextLocal} or {@code ContextThreadLocal}. A field initialized with a
+ * {@code getUncached()} call holds an uncached, unadoptable singleton and is exempt.
  */
 @BugPattern(
     name = "TruffleStaticContextState",
@@ -62,6 +66,7 @@ public final class TruffleStaticContextState extends TruffleChecker
     if (Truffle.isSubtype(type, Truffle.NODE, state) && Truffle.isSubtype(type, UNADOPTABLE, state)) {
       return Description.NO_MATCH;
     }
+    if (uncached(tree.getInitializer())) return Description.NO_MATCH;
     for (var banned : types) {
       if (Truffle.isSubtype(type, banned, state)) {
         return skip(state)
@@ -70,5 +75,17 @@ public final class TruffleStaticContextState extends TruffleChecker
       }
     }
     return Description.NO_MATCH;
+  }
+
+  /**
+   * {@code XNodeGen.getUncached()}, {@code InteropLibrary.getUncached()}, …: the uncached instance is
+   * a shared, unadoptable singleton (its {@code isAdoptable()} is false), handed to every caller in
+   * every context, so a static field holding it shares nothing that wasn't shared already.
+   */
+  private static boolean uncached(ExpressionTree initializer) {
+    while (initializer instanceof ParenthesizedTree parens) initializer = parens.getExpression();
+    if (!(initializer instanceof MethodInvocationTree call)) return false;
+    var symbol = ASTHelpers.getSymbol(call);
+    return symbol != null && symbol.isStatic() && symbol.getSimpleName().contentEquals("getUncached");
   }
 }

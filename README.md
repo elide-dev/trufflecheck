@@ -447,7 +447,8 @@ build machine and freezes the result into the image heap.
 A static field, or a Kotlin `object`, companion or top-level property, holding `Env`, `TruffleContext`, the language, a
 `CallTarget`, an adoptable node, a `Thread` or a `ThreadLocal`. Statics are shared across contexts and engines, frozen
 into the image heap, and break context pre-initialization. Use `ContextReference`, `LanguageReference`,
-`ContextLocal`/`ContextThreadLocal`, or an `UnadoptableNode`.
+`ContextLocal`/`ContextThreadLocal`, or an `UnadoptableNode`. A field initialized with `getUncached()` holds a shared,
+unadoptable singleton and is exempt.
 
 ---
 
