@@ -293,11 +293,14 @@ class TruffleGenericCatch(config: Config) : TruffleRule(config, "catch"), Requir
       var handled = false
       for (clause in expression.catchClauses) {
         val type = clause.catchParameter?.symbol?.returnType ?: continue
-        if (passThrough.any { isSubtype(type, it) }) handled = true
         val name = type.expandedSymbol?.classId?.asSingleFqName()?.asString()
-        if (name in generic && !handled && !rethrows(clause) && inPartialEvaluation(clause)) {
+        val rethrows = rethrows(clause)
+        if (name in generic && !handled && !rethrows && inPartialEvaluation(clause)) {
           report(clause, "This catch-all swallows ControlFlowException and guest exceptions.")
         }
+        if (passThrough.any { isSubtype(type, it) }) handled = true
+        // `catch (e: RuntimeException) { throw e }` lets both pass-through types out already.
+        if (rethrows && passThrough.all { pass -> findClass(pass)?.defaultType?.isSubtypeOf(type) == true }) handled = true
       }
     }
   }

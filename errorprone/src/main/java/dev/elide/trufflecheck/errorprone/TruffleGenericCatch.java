@@ -73,12 +73,17 @@ public final class TruffleGenericCatch extends TruffleChecker implements BugChec
     return report(tree, "This catch-all swallows ControlFlowException and guest exceptions.");
   }
 
-  /** A preceding catch clause in the same try for ControlFlowException / AbstractTruffleException. */
+  /**
+   * A preceding catch clause in the same try for ControlFlowException / AbstractTruffleException, or
+   * a preceding rethrowing clause for a supertype of both ({@code catch (RuntimeException e) { throw
+   * e; }}).
+   */
   private static boolean handledEarlier(CatchTree tree, VisitorState state) {
     if (!(state.getPath().getParentPath().getLeaf() instanceof TryTree attempt)) return false;
     for (var clause : attempt.getCatches()) {
       if (clause == tree) break;
       var type = ASTHelpers.getType(clause.getParameter().getType());
+      if (rethrows(clause) && coversPassThrough(type, state)) return true;
       for (var pass : PASS_THROUGH) {
         if (type instanceof Type.UnionClassType union) {
           for (var alternative : union.getAlternativeTypes()) {
@@ -90,6 +95,21 @@ public final class TruffleGenericCatch extends TruffleChecker implements BugChec
       }
     }
     return false;
+  }
+
+  /** Whether a caught type (or one of a union's alternatives) is a supertype of every pass-through type. */
+  private static boolean coversPassThrough(Type type, VisitorState state) {
+    if (type instanceof Type.UnionClassType union) {
+      for (var alternative : union.getAlternativeTypes()) {
+        if (coversPassThrough(alternative, state)) return true;
+      }
+      return false;
+    }
+    for (var pass : PASS_THROUGH) {
+      var passType = state.getTypeFromString(pass);
+      if (type == null || passType == null || !ASTHelpers.isSubtype(passType, type, state)) return false;
+    }
+    return true;
   }
 
   /** {@code throw e;} at the top of the handler, or {@code if (e instanceof …) throw e;} first. */

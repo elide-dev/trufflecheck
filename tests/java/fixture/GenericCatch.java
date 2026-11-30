@@ -44,6 +44,27 @@ final class GenericCatch extends Node {
     return body;
   }
 
+  /** Issue #9: the RuntimeException clause already rethrows both pass-through types. */
+  Object rethrownEarlier(java.util.concurrent.Callable<Object> body) {
+    try {
+      return body.call();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  Object rethrownTooNarrow(java.util.concurrent.Callable<Object> body) {
+    try {
+      return body.call();
+    } catch (IllegalStateException e) {
+      throw e;
+    } catch (Exception e) { // expect: TruffleGenericCatch
+      return null;
+    }
+  }
+
   @TruffleBoundary
   Object boundary(Runnable body) {
     try {

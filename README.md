@@ -361,7 +361,8 @@ code invalidates again. Since 25.0 the runtime detects these cycles and stops co
 
 `catch (Throwable | Exception | RuntimeException | Error | StackOverflowError)` in compiled code that doesn't let
 `ControlFlowException` and `AbstractTruffleException` through. It swallows returns, breaks, guest errors and
-cancellation.
+cancellation. An earlier clause that catches them, or rethrows a supertype of both (`catch (RuntimeException e) {
+throw e; }`), counts.
 
 ---
 
