@@ -189,16 +189,26 @@ for run in json.load(open(sys.argv[1]))["runs"]:
 }
 run_detekt "$tests" "$tests/policy.properties" "detekt"
 
-# Policy variants: tests/variants/<name>/ holds policy.properties (applied over tests/policy.properties' defaults
-# only through its own keys), optional errorprone.flags (extra Error Prone options, one line), and java/ and kotlin/
-# fixtures checked under that policy.
+# Policy variants: tests/variants/<name>/ holds policy.properties (its own overlay over the bundled defaults),
+# optional errorprone.flags (extra Error Prone options), optional expect-log (lines the Error Prone run must print),
+# and java/ and kotlin/ fixtures checked under that policy.
 for variant in "$tests"/variants/*/; do
   [[ -d "$variant" ]] || continue
   variant="${variant%/}"
   name="$(basename "$variant")"
   flags=""
   [[ -f "$variant/errorprone.flags" ]] && flags="$(tr '\n' ' ' <"$variant/errorprone.flags")"
-  [[ -d "$variant/java" ]] && run_errorprone "$variant" "$variant/policy.properties" "error prone ($name)" "$flags"
+  if [[ -d "$variant/java" ]]; then
+    run_errorprone "$variant" "$variant/policy.properties" "error prone ($name)" "$flags"
+    # expect-log: lines the Error Prone run must print (e.g. policy warnings).
+    if [[ -f "$variant/expect-log" ]]; then
+      while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        grep -qF -- "$line" "$work/ep-error-prone-($name)/log" ||
+          { echo "FAIL error prone ($name): log lacks: $line"; failed=1; }
+      done <"$variant/expect-log"
+    fi
+  fi
   [[ -d "$variant/kotlin" ]] && run_detekt "$variant" "$variant/policy.properties" "detekt ($name)"
 done
 

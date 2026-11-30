@@ -166,6 +166,43 @@ The rules find this file through, in order:
 2. the `trufflecheck.policy` system property;
 3. the `TRUFFLECHECK_POLICY` environment variable.
 
+With Error Prone, any key can also be passed directly as `-XepOpt:Trufflecheck:<key>=<value>` (`<key>+=` appends);
+these apply over the file. That suits build systems where a file path is awkward.
+
+Keys start with each rule's short prefix (`hostinterop.exclude`, `contextstate.exclude`); the rule's own name works
+as an alias (`TruffleHostInterop.exclude`). A key trufflecheck doesn't read is reported on standard error instead of
+being silently ignored.
+
+<details>
+<summary>Rule name → policy prefix</summary>
+<br>
+
+| Rule | Prefix | | Rule | Prefix |
+| :--- | :--- | --- | :--- | :--- |
+| `TruffleNodeChildren` | `children` | | `TruffleHostValueInImageHeap` | `hostvalue` |
+| `TruffleChildWriteWithoutInsert` | `insert` | | `TruffleStaticContextState` | `contextstate` |
+| `TruffleChildrenLoop` | `loop` | | `TruffleBlockingInNode` | `blocking` |
+| `TruffleNonConstantNodeState` | `nodestate` | | `TruffleFieldUpdaterConstant` | `updater` |
+| `TruffleCompilationFinalDimensions` | `compilationfinal` | | `TruffleHostInterop` | `hostinterop` |
+| `TruffleCompilationFinalWrite` | `cfwrite` | | `TruffleStackfulException` | `stackful` |
+| `TruffleMissingBoundary` | `boundary` | | `TruffleForbiddenCollection` | `collections` |
+| `TruffleSkippedException` | `skipped` | | `TruffleDeclaredType` | `declaredtypes` |
+| `TruffleDeoptLoop` | `deopt` | | `TruffleDeprecatedApi` | `deprecated` |
+| `TruffleGenericCatch` | `catch` | | `TruffleDslSuppressions` | `suppressions` |
+| `TruffleFrameEscape` | `frame` | | `TruffleLegacyProfile` | `legacyprofile` |
+| `TruffleGuestLoop` | `guestloop` | | `TruffleKotlinNodeHazards` | `kotlinnode` |
+| `TruffleFastPathRecursion` | `recursion` | | | |
+| `TruffleUncachedOnFastPath` | `uncached` | | | |
+| `TruffleBoundaryExceptionPolicy` | `boundaryexception` | | | |
+| `TruffleSlowPathInline` | `slowpath` | | | |
+| `TruffleBytecodeSwitch` | `bytecodeswitch` | | | |
+
+Keys shared by several rules: `compiled.metadata` (the compiled-code predicate), `cfwrite.owners`
+(`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`), `stackful.kotlin` (`TruffleStackfulException` and
+`TruffleSkippedException`), and the `classinit.*` lists.
+
+</details>
+
 > [!TIP]
 > Every default, including the call lists behind each rule, is in
 > [`policy.properties`](policy/src/main/resources/META-INF/trufflecheck/policy.properties). Any rule can also skip
