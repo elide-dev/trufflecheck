@@ -491,7 +491,7 @@ var updater = AtomicIntegerFieldUpdater.newUpdater(Counter.class, "count");  // 
 
 ### `TruffleHostInterop`
 
-*Error · Java, Kotlin.* Active only when the policy sets `hostinterop.scope` to the guest-implementation packages.
+*Error · Java, Kotlin.* Active only when the policy sets `language.scope` (or `hostinterop.scope`) to the guest-implementation packages.
 
 **Principle.** Guest-implementation code doesn't reference `org.graalvm.polyglot` types (`Value`, `Context`,
 `Proxy*`).

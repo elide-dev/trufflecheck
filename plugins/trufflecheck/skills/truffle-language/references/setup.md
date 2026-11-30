@@ -30,8 +30,8 @@ Some rules need project facts and stay inactive without them:
 
 ```properties
 # trufflecheck.properties (paths are relative to this file)
-# Packages holding guest code; activates TruffleHostInterop.
-hostinterop.scope=com.example.mylang
+# Your language-implementation packages; activates TruffleHostInterop and the other rules about guest code.
+language.scope=com.example.mylang
 # Which classes initialize at build time; activates TruffleHostValueInImageHeap.
 classinit.native-image=src/main/resources
 # or explicit lists, one class or package prefix per line:
