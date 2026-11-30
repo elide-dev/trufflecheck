@@ -246,8 +246,8 @@ being silently ignored.
 | `TruffleInlinedNodeTarget` | `inlinetarget` |
 | `TrufflePeConstantQueryIgnored` | `peconstant` |
 
-Keys shared by several rules: `language.scope` (the language packages scoped rules default to), `compiled.metadata`
-(the compiled-code predicate), `cfwrite.owners` (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`),
+Keys shared by several rules: `language.scope` (the language packages scoped rules default to), `compiled.metadata`,
+`compiled.follow` and `compiled.never` (the compiled-code predicate), `cfwrite.owners` (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`),
 `stackful.kotlin` (`TruffleStackfulException` and `TruffleSkippedException`), and the `classinit.*` lists.
 
 </details>
@@ -275,6 +275,7 @@ Where a key restores the old behavior, it's given.
 | `TruffleGenericCatch` accepts an earlier rethrowing clause for a supertype of both pass-through types. | none |
 | `TruffleChildrenLoop` checks `while`/`do` loops of `@ExplodeLoop` methods too, reports extra loops in a `MERGE_EXPLODE` method, and no longer holds the keyed dispatch loop to a constant bound. | none |
 | `TruffleDeoptLoop` reports lazy initialization of non-node fields behind an invalidation, and no longer reports `if (field == null) { invalidate; field = … }` on a node. | none |
+| Compiled code also covers same-file helpers that compiled methods call through static, private or final calls, so compiled-code rules now report in those helpers. | `compiled.follow=off` |
 | `hostinterop.scope`, when unset, is `language.scope`. | set `hostinterop.scope` |
 | Default messages say what goes wrong, why, and how to fix it. | none |
 
@@ -295,11 +296,11 @@ Where a key restores the old behavior, it's given.
 
 Turn a new rule off with `-Xep:<Rule>:OFF` or `active: false` while you work through its findings.
 
-**New policy keys:** `language.scope`, `stackful.scope`, `compiled.metadata`, `cfwrite.owners`, `hostvalue.allow`,
-`sysprop`, `restricted.<group>` and its `.scope`, `.packages`, `.allow`, `.marker`, `.handles` and `.message`,
-`layoutinit`, `mutablestatic` and `mutablestatic.marker`, `mutablenode.marker`. Keys can also be passed as
-`-XepOpt:Trufflecheck:<key>=<value>`, rule names work as aliases for prefixes, and unknown keys are reported on
-standard error.
+**New policy keys:** `language.scope`, `stackful.scope`, `compiled.metadata`, `compiled.follow`, `compiled.never`,
+`cfwrite.owners`, `hostvalue.allow`, `sysprop`, `restricted.<group>` and its `.scope`, `.packages`, `.allow`, `.marker`,
+`.handles` and `.message`, `layoutinit`, `mutablestatic` and `mutablestatic.marker`, `mutablenode.marker`. Keys can also
+be passed as `-XepOpt:Trufflecheck:<key>=<value>`, rule names work as aliases for prefixes, and unknown keys are
+reported on standard error.
 
 ## Rule catalog
 
@@ -316,7 +317,12 @@ one exists. Jump to a rule from the [index](#rule-index), or browse by category:
 
 > [!IMPORTANT]
 > Many rules apply only to **compiled code**, meaning code partial evaluation reaches: methods of a `Node` (static or
-> not, including Kotlin companions), `@ExportMessage` methods, and DSL `@Specialization`/`@Fallback` methods. That
+> not, including Kotlin companions), `@ExportMessage` methods, and DSL `@Specialization`/`@Fallback` methods, plus the
+> helpers they call in the same source file through calls that can't dispatch elsewhere (static, private or final
+> methods, methods of final classes; in Kotlin, members that aren't `open`), from a compiled call site, up to 8 calls
+> deep. Following starts from a node's instance methods, specializations and exported messages, not from its other
+> static methods (in Kotlin, companion members), which are often factories that build the tree. `compiled.follow=off`
+> stops following helpers, and classes annotated with a `compiled.never` annotation are never followed into. That
 > excludes:
 >
 > - `@TruffleBoundary` methods, and methods opening with `CompilerAsserts.neverPartOfCompilation()`;

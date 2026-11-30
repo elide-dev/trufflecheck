@@ -78,6 +78,13 @@ abstract class TruffleRule(config: Config, protected val key: String) :
 
   init {
     CompiledCode.metadata = policy.list("compiled.metadata")
+    CompiledCode.follow =
+      when (val follow = policy.value("compiled.follow", "file")) {
+        "file" -> true
+        "off" -> false
+        else -> throw IllegalStateException("trufflecheck policy: compiled.follow must be 'file' or 'off', not '$follow'")
+      }
+    CompiledCode.never = policy.list("compiled.never")
   }
 
   override fun visitKtFile(file: KtFile) {
@@ -94,6 +101,8 @@ abstract class TruffleRule(config: Config, protected val key: String) :
 /** Policy facts the shared compiled-code predicate needs; every rule of a run resolves the same policy. */
 internal object CompiledCode {
   @Volatile var metadata: Set<String> = emptySet()
+  @Volatile var follow: Boolean = true
+  @Volatile var never: Set<String> = emptySet()
 }
 
 internal fun KaSession.call(element: KtElement): KaCallableMemberCall<*, *>? =
@@ -178,67 +187,196 @@ private fun KaSession.interpreterOnly(condition: KtExpression?): Boolean {
  * Whether partial evaluation may reach [element]: a function or accessor of a `Node` (including its companion) or
  * an `@ExportMessage` function, not a `@TruffleBoundary`, not opening with `neverPartOfCompilation()`, not a metadata
  * override (`compiled.metadata`), not after `transferToInterpreter*()` in an enclosing block, not under
- * `if (inInterpreter())`, and not in a `catch (e: SlowPathException)` handler. Constructors, `init` blocks and
- * property initializers don't count. Lambdas count as part of their enclosing function: idiomatic Kotlin lambdas are
- * mostly inline.
+ * `if (inInterpreter())`, and not in a `catch (e: SlowPathException)` handler; or, under `compiled.follow=file`, a
+ * same-file helper such a function calls (see [reached]). Constructors, `init` blocks and property initializers don't
+ * count. Lambdas count as part of their enclosing function: idiomatic Kotlin lambdas are mostly inline.
  */
 internal fun KaSession.inPartialEvaluation(element: KtElement): Boolean {
+  val function = compiledLocally(element) ?: return false
+  return compiledFunction(function)
+}
+
+/**
+ * The function or accessor enclosing [element], or null when the path can't be compiled whatever the function: after
+ * `transferToInterpreter*()`, in an interpreter-only branch, in `shouldNotReachHere(…)` arguments or an
+ * `interpreterOnly(…)` lambda, or in a `catch (e: SlowPathException)` handler.
+ */
+internal fun KaSession.compiledLocally(element: KtElement): org.jetbrains.kotlin.psi.KtDeclarationWithBody? {
   var child: com.intellij.psi.PsiElement = element
   var parent = element.parent
-  var function: KtElement? = null
-  var owner: KtClassOrObject? = null
   while (parent != null) {
-    if (function == null) {
-      if (parent is KtBlockExpression) {
-        for (statement in parent.statements) {
-          if (statement == child) break
-          if (isDirective(statement, Truffle.DIRECTIVES, "transferToInterpreter", "transferToInterpreterAndInvalidate")) {
-            return false
-          }
+    if (parent is KtBlockExpression) {
+      for (statement in parent.statements) {
+        if (statement == child) break
+        if (isDirective(statement, Truffle.DIRECTIVES, "transferToInterpreter", "transferToInterpreterAndInvalidate")) {
+          return null
         }
       }
-      if (parent is KtIfExpression) {
-        val inThen = parent.then?.let { com.intellij.psi.util.PsiTreeUtil.isAncestor(it, element, false) } == true
-        val inElse = parent.`else`?.let { com.intellij.psi.util.PsiTreeUtil.isAncestor(it, element, false) } == true
-        if ((inThen && interpreterOnly(parent.condition)) ||
-          (inElse && isDirective(parent.condition, Truffle.DIRECTIVES, "inCompiledCode"))) {
-          return false
-        }
-      }
-      // A SlowPathException (or UnexpectedResultException) handler: compiled code deoptimizes at the throw.
-      if (slowPathHandler(parent, child)) return false
-      // Arguments of `shouldNotReachHere(…)`, and lambdas handed to `interpreterOnly(…)`, never compile.
-      if (parent is KtCallExpression && parent != element &&
-        isDirective(parent, Truffle.DIRECTIVES, "shouldNotReachHere", "interpreterOnly")) {
-        return false
-      }
-      if (parent is KtNamedFunction || parent is KtPropertyAccessor) function = parent as KtElement
     }
-    if (parent is KtClassOrObject) {
-      owner = parent
-      break
+    if (parent is KtIfExpression) {
+      val inThen = parent.then?.let { com.intellij.psi.util.PsiTreeUtil.isAncestor(it, element, false) } == true
+      val inElse = parent.`else`?.let { com.intellij.psi.util.PsiTreeUtil.isAncestor(it, element, false) } == true
+      if ((inThen && interpreterOnly(parent.condition)) ||
+        (inElse && isDirective(parent.condition, Truffle.DIRECTIVES, "inCompiledCode"))) {
+        return null
+      }
     }
+    // A SlowPathException (or UnexpectedResultException) handler: compiled code deoptimizes at the throw.
+    if (slowPathHandler(parent, child)) return null
+    // Arguments of `shouldNotReachHere(…)`, and lambdas handed to `interpreterOnly(…)`, never compile.
+    if (parent is KtCallExpression && parent != element &&
+      isDirective(parent, Truffle.DIRECTIVES, "shouldNotReachHere", "interpreterOnly")) {
+      return null
+    }
+    if (parent is KtNamedFunction || parent is KtPropertyAccessor) return parent as org.jetbrains.kotlin.psi.KtDeclarationWithBody
+    if (parent is KtClassOrObject) return null
     child = parent
     parent = parent.parent
   }
-  if (function == null || owner == null) return false
-  val symbol = (function as? KtNamedFunction)?.symbol ?: (function as KtPropertyAccessor).symbol
-  if (symbol.annotations.contains(Truffle.BOUNDARY)) return false
-  val body = (function as? KtNamedFunction)?.bodyBlockExpression ?: (function as? KtPropertyAccessor)?.bodyBlockExpression
-  if (isDirective(body?.statements?.firstOrNull(), Truffle.ASSERTS, "neverPartOfCompilation")) return false
+  return null
+}
+
+/** A compiled root that isn't excluded, or a helper reached from one (under `compiled.follow=file`). */
+internal fun KaSession.compiledFunction(function: org.jetbrains.kotlin.psi.KtDeclarationWithBody): Boolean {
+  if (excluded(function)) return false
+  if (compiledRoot(function)) return true
+  return function is KtNamedFunction && function in reached(function.containingKtFile)
+}
+
+/** Functions that never compile whoever calls them: boundaries, `neverPartOfCompilation()`, metadata overrides. */
+internal fun KaSession.excluded(function: org.jetbrains.kotlin.psi.KtDeclarationWithBody): Boolean {
+  val symbol = (function as? KtNamedFunction)?.symbol ?: (function as? KtPropertyAccessor)?.symbol ?: return true
+  if (symbol.annotations.contains(Truffle.BOUNDARY)) return true
+  val body = function.bodyBlockExpression
+  if (isDirective(body?.statements?.firstOrNull(), Truffle.ASSERTS, "neverPartOfCompilation")) return true
   // Overrides of metadata methods (`compiled.metadata`: toString, getName, …) describe a node; they never compile.
-  if (function is KtNamedFunction && function.hasModifier(KtTokens.OVERRIDE_KEYWORD) &&
+  return function is KtNamedFunction && function.hasModifier(KtTokens.OVERRIDE_KEYWORD) &&
     function.valueParameters.isEmpty() && function.receiverTypeReference == null &&
-    function.name in CompiledCode.metadata) {
-    return false
-  }
-  val type =
-    if (owner is KtObjectDeclaration && owner.isCompanion()) owner.containingClassOrObject else owner
+    function.name in CompiledCode.metadata
+}
+
+/** Functions partial evaluation starts from: members of a Node (or its companion), specializations, exported messages. */
+internal fun KaSession.compiledRoot(function: org.jetbrains.kotlin.psi.KtDeclarationWithBody): Boolean {
+  val owner = function.getStrictParentOfType<KtClassOrObject>() ?: return false
+  val type = if (owner is KtObjectDeclaration && owner.isCompanion()) owner.containingClassOrObject else owner
   if (extendsNode(type)) return true
+  val symbol = (function as? KtNamedFunction)?.symbol ?: (function as? KtPropertyAccessor)?.symbol ?: return false
   // DSL specializations outside Node subclasses (e.g. Bytecode DSL operations) still compile.
   return symbol.annotations.contains(Truffle.EXPORT_MESSAGE) ||
     symbol.annotations.contains(Truffle.SPECIALIZATION) ||
     symbol.annotations.contains(Truffle.FALLBACK)
+}
+
+/**
+ * Roots the helper walk ([reached]) starts from. A member of a node's companion with no DSL
+ * annotation is as likely a factory that builds the tree as code that runs compiled, so its callees are followed only
+ * when a compiled instance function reaches it.
+ */
+private fun KaSession.followRoot(function: org.jetbrains.kotlin.psi.KtDeclarationWithBody): Boolean {
+  val owner = function.getStrictParentOfType<KtClassOrObject>()
+  if (owner !is KtObjectDeclaration || !owner.isCompanion()) return true
+  val symbol = (function as? KtNamedFunction)?.symbol ?: (function as? KtPropertyAccessor)?.symbol ?: return false
+  return symbol.annotations.contains(Truffle.EXPORT_MESSAGE) ||
+    symbol.annotations.contains(Truffle.SPECIALIZATION) ||
+    symbol.annotations.contains(Truffle.FALLBACK)
+}
+
+private val reachedCache = java.util.WeakHashMap<KtFile, Set<KtNamedFunction>>()
+private var reachedPolicy: Any? = null
+
+/**
+ * Helpers of [file] that compiled code reaches (issue #13): functions a compiled function calls, directly or through
+ * other such helpers in the same file, from a compiled call site, when the call can't dispatch elsewhere (top-level,
+ * local, private, `object` members, and final members, which Kotlin members are unless `open`). The walk stops at
+ * excluded functions and at classes carrying a `compiled.never` annotation, and is bounded like the Error Prone
+ * twin's (8 calls deep, 512 functions per file). Empty under `compiled.follow=off`.
+ */
+internal fun KaSession.reached(file: KtFile): Set<KtNamedFunction> {
+  if (!CompiledCode.follow) return emptySet()
+  synchronized(reachedCache) {
+    val key = Triple(CompiledCode.metadata, CompiledCode.follow, CompiledCode.never)
+    if (reachedPolicy != key) {
+      reachedCache.clear()
+      reachedPolicy = key
+    }
+    reachedCache[file]?.let { return it }
+    val computed = computeReached(file)
+    reachedCache[file] = computed
+    return computed
+  }
+}
+
+private fun KaSession.computeReached(file: KtFile): Set<KtNamedFunction> {
+  val visited = HashSet<KtElement>()
+  val reached = HashSet<KtNamedFunction>()
+  val queue = ArrayDeque<Pair<org.jetbrains.kotlin.psi.KtDeclarationWithBody, Int>>()
+  file.accept(
+    object : org.jetbrains.kotlin.psi.KtTreeVisitorVoid() {
+      override fun visitNamedFunction(function: KtNamedFunction) {
+        root(function)
+        super.visitNamedFunction(function)
+      }
+
+      override fun visitPropertyAccessor(accessor: KtPropertyAccessor) {
+        root(accessor)
+        super.visitPropertyAccessor(accessor)
+      }
+
+      private fun root(function: org.jetbrains.kotlin.psi.KtDeclarationWithBody) {
+        if (!excluded(function) && compiledRoot(function) && followRoot(function)) {
+          visited += function
+          queue += function to 0
+        }
+      }
+    },
+  )
+  while (queue.isNotEmpty() && reached.size < 512) {
+    val (function, depth) = queue.removeFirst()
+    if (depth >= 8) continue
+    function.bodyExpression?.accept(
+      object : org.jetbrains.kotlin.psi.KtTreeVisitorVoid() {
+        override fun visitNamedFunction(function: KtNamedFunction) {}
+
+        override fun visitClassOrObject(classOrObject: KtClassOrObject) {}
+
+        override fun visitCallExpression(expression: KtCallExpression) {
+          super.visitCallExpression(expression)
+          val target = call(expression)?.partiallyAppliedSymbol?.symbol?.psi as? KtNamedFunction ?: return
+          if (target in visited || target.containingKtFile != file || !direct(target)) return
+          if (compiledLocally(expression) != function) return
+          visited += target
+          if (excluded(target) || never(target)) return
+          reached += target
+          queue += target to depth + 1
+        }
+      },
+    )
+  }
+  return reached
+}
+
+/** A call that can't dispatch to an override. */
+private fun direct(function: KtNamedFunction): Boolean {
+  if (function.isTopLevel || function.isLocal || function.hasModifier(KtTokens.PRIVATE_KEYWORD)) return true
+  val owner = function.getStrictParentOfType<KtClassOrObject>() ?: return true
+  if (owner is KtObjectDeclaration) return true
+  if (owner is org.jetbrains.kotlin.psi.KtClass && owner.isInterface()) return false
+  if (function.hasModifier(KtTokens.OPEN_KEYWORD) || function.hasModifier(KtTokens.ABSTRACT_KEYWORD)) return false
+  val openClass = owner.hasModifier(KtTokens.OPEN_KEYWORD) || owner.hasModifier(KtTokens.ABSTRACT_KEYWORD) ||
+    owner.hasModifier(KtTokens.SEALED_KEYWORD)
+  return !(function.hasModifier(KtTokens.OVERRIDE_KEYWORD) && !function.hasModifier(KtTokens.FINAL_KEYWORD) && openClass)
+}
+
+/** A function of a class (or an enclosing class) carrying a `compiled.never` annotation. */
+private fun KaSession.never(function: KtNamedFunction): Boolean {
+  if (CompiledCode.never.isEmpty()) return false
+  var owner = function.getStrictParentOfType<KtClassOrObject>()
+  while (owner != null) {
+    val names = owner.classSymbol?.annotations?.mapNotNull { it.classId?.asSingleFqName()?.asString() }.orEmpty()
+    if (names.any { it in CompiledCode.never }) return true
+    owner = owner.getStrictParentOfType()
+  }
+  return false
 }
 
 /**

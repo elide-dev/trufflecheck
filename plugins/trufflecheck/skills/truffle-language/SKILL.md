@@ -20,9 +20,12 @@ is not proof of good compiled code and a finding is occasionally a false positiv
 ## The one idea: compiled code
 
 Most guidance applies to **compiled code**: code partial evaluation reaches. That is methods of a `Node` (static or
-not, including Kotlin companions), `@ExportMessage` methods, and DSL `@Specialization`/`@Fallback` methods. Everything
-PE reaches must be something it can fold to constants and inline, and on SubstrateVM it must also stay off the
-runtime-compilation blocklist or the image build fails.
+not, including Kotlin companions), `@ExportMessage` methods, and DSL `@Specialization`/`@Fallback` methods, and the
+helpers they call: the rules follow static, private and final calls within the same source file (not into
+`@TruffleBoundary` methods or classes the policy marks `compiled.never`), and partial evaluation follows them further,
+across files and through any call it can devirtualize. Everything PE reaches must be something it can fold to
+constants and inline, and on SubstrateVM it must also stay off the runtime-compilation blocklist or the image build
+fails.
 
 Not compiled code, so the fast-path restrictions don't apply:
 

@@ -146,50 +146,78 @@ final class Truffle {
   }
 
   static boolean inPartialEvaluation(TreePath path, VisitorState state) {
-    MethodTree method = null;
-    ClassTree owner = null;
+    var method = compiledLocally(path, state);
+    return method != null && compiledMethod(method, state);
+  }
+
+  /**
+   * The path of the method enclosing {@code path}, or null when the path is not compiled whatever
+   * the method: in a lambda, after {@code transferToInterpreter*()} in an enclosing block, in an
+   * interpreter-only branch, in {@code shouldNotReachHere(…)} arguments, or in a {@code catch
+   * (SlowPathException …)} handler.
+   */
+  static TreePath compiledLocally(TreePath path, VisitorState state) {
     Tree child = path.getLeaf();
     for (var parent = path.getParentPath(); parent != null; parent = parent.getParentPath()) {
       var tree = parent.getLeaf();
-      if (tree instanceof LambdaExpressionTree) return false;
-      if (method == null && tree instanceof BlockTree block) {
+      if (tree instanceof LambdaExpressionTree || tree instanceof ClassTree) return null;
+      if (tree instanceof BlockTree block) {
         for (var statement : block.getStatements()) {
           if (statement == child) break;
-          if (isTransfer(statement, state)) return false;
+          if (isTransfer(statement, state)) return null;
         }
       }
       // A SlowPathException (or UnexpectedResultException) handler: compiled code deoptimizes at the throw.
-      if (method == null && slowPathHandler(tree, child, state)) return false;
-      if (method == null
-          && tree instanceof IfTree branch
+      if (slowPathHandler(tree, child, state)) return null;
+      if (tree instanceof IfTree branch
           && ((branch.getThenStatement() == child && interpreterOnly(branch.getCondition(), state))
               || (branch.getElseStatement() == child && compiledOnly(branch.getCondition(), state)))) {
-        return false;
+        return null;
       }
       // Arguments of `throw CompilerDirectives.shouldNotReachHere(…)` only run on a dead path.
-      if (method == null
-          && tree instanceof MethodInvocationTree call
+      if (tree instanceof MethodInvocationTree call
           && call != path.getLeaf()
           && isDirective(call, DIRECTIVES, state, "shouldNotReachHere")) {
-        return false;
+        return null;
       }
-      if (method == null && tree instanceof MethodTree found) method = found;
-      if (tree instanceof ClassTree found) {
-        owner = found;
-        break;
-      }
+      if (tree instanceof MethodTree) return parent;
       child = tree;
     }
-    if (method == null || owner == null) return false;
+    return null;
+  }
+
+  /**
+   * Whether a method is compiled code: a root ({@link #compiledRoot}) that isn't excluded ({@link
+   * #excluded}), or, under {@code compiled.follow=file}, reached from one through same-file calls
+   * ({@link CompiledCode#reached}).
+   */
+  static boolean compiledMethod(TreePath methodPath, VisitorState state) {
+    var method = (MethodTree) methodPath.getLeaf();
     var symbol = ASTHelpers.getSymbol(method);
-    if (symbol == null || ASTHelpers.hasAnnotation(symbol, BOUNDARY, state)) return false;
-    // Nodes are built in the interpreter (specialization runs behind a transfer); initializers too.
-    if (symbol.isConstructor()) return false;
-    if (neverCompiled(method, state) || metadata(symbol, state)) return false;
-    var type = ASTHelpers.getSymbol(owner);
-    if (type == null) return false;
+    if (symbol == null || excluded(method, symbol, state)) return false;
+    if (compiledRoot(symbol, state)) return true;
+    return CompiledCode.reached(methodPath.getCompilationUnit(), state).contains(symbol);
+  }
+
+  /**
+   * Methods that never compile whoever calls them: {@code @TruffleBoundary}, constructors (nodes are
+   * built in the interpreter, behind the transfer that specialization runs after), methods opening
+   * with {@code neverPartOfCompilation()}, and metadata overrides ({@code compiled.metadata}).
+   */
+  static boolean excluded(MethodTree method, Symbol.MethodSymbol symbol, VisitorState state) {
+    return ASTHelpers.hasAnnotation(symbol, BOUNDARY, state)
+        || symbol.isConstructor()
+        || neverCompiled(method, state)
+        || metadata(symbol, state);
+  }
+
+  /**
+   * Methods partial evaluation starts from: methods of a Node (static or not), DSL specializations
+   * (also outside Node subclasses, e.g. Bytecode DSL operations), and exported messages.
+   */
+  static boolean compiledRoot(Symbol.MethodSymbol symbol, VisitorState state) {
+    if (!(symbol.owner instanceof Symbol.ClassSymbol type)) return false;
     if (isNode(type.type, state)) return true;
-    // DSL specializations outside Node subclasses (e.g. Bytecode DSL operations) still compile.
     if (ASTHelpers.hasAnnotation(symbol, SPECIALIZATION, state)
         || ASTHelpers.hasAnnotation(symbol, FALLBACK, state)) {
       return true;
@@ -198,6 +226,18 @@ final class Truffle {
         || (ASTHelpers.hasAnnotation(type, EXPORT_MESSAGE, state) && !symbol.isStatic())
         || (ASTHelpers.hasAnnotation(type, EXPORT_LIBRARY, state)
             && ASTHelpers.hasAnnotation(symbol, EXPORT_MESSAGE, state));
+  }
+
+  /**
+   * Roots the helper walk ({@link CompiledCode}) starts from. A static method of a node class with no
+   * DSL annotation is as likely a factory that builds the tree as code that runs compiled, so its
+   * callees are followed only when a compiled instance method reaches it.
+   */
+  static boolean followRoot(Symbol.MethodSymbol symbol, VisitorState state) {
+    return !symbol.isStatic()
+        || ASTHelpers.hasAnnotation(symbol, SPECIALIZATION, state)
+        || ASTHelpers.hasAnnotation(symbol, FALLBACK, state)
+        || ASTHelpers.hasAnnotation(symbol, EXPORT_MESSAGE, state);
   }
 
   /**
@@ -231,8 +271,28 @@ final class Truffle {
     return false;
   }
 
-  private static ErrorProneFlags metadataFlags;
-  private static Set<String> metadataNames = Set.of();
+  /** The policy keys the compiled-code predicate reads. */
+  record CompiledPolicy(Set<String> metadata, boolean follow, Set<String> never) {}
+
+  private static ErrorProneFlags compiledFlags;
+  private static CompiledPolicy compiledPolicy;
+
+  /** The compiled-code policy of the current compilation, resolved once per set of flags. */
+  static synchronized CompiledPolicy compiledPolicy(VisitorState state) {
+    var flags = state.errorProneOptions().getFlags();
+    if (flags != compiledFlags || compiledPolicy == null) {
+      var policy = TruffleChecker.policyFor(flags);
+      var follow = policy.value("compiled.follow", "file");
+      if (!follow.equals("file") && !follow.equals("off")) {
+        throw new IllegalStateException(
+            "trufflecheck policy: compiled.follow must be 'file' or 'off', not '" + follow + "'");
+      }
+      compiledPolicy =
+          new CompiledPolicy(policy.list("compiled.metadata"), follow.equals("file"), policy.list("compiled.never"));
+      compiledFlags = flags;
+    }
+    return compiledPolicy;
+  }
 
   /**
    * An override of a metadata method ({@code compiled.metadata}: {@code toString}, {@code getName},
@@ -241,21 +301,12 @@ final class Truffle {
    */
   private static boolean metadata(Symbol.MethodSymbol symbol, VisitorState state) {
     if (!symbol.getParameters().isEmpty() || symbol.isStatic()) return false;
-    Set<String> names;
-    synchronized (Truffle.class) {
-      var flags = state.errorProneOptions().getFlags();
-      if (flags != metadataFlags) {
-        metadataNames = TruffleChecker.policyFor(flags).list("compiled.metadata");
-        metadataFlags = flags;
-      }
-      names = metadataNames;
-    }
-    return names.contains(symbol.getSimpleName().toString())
+    return compiledPolicy(state).metadata().contains(symbol.getSimpleName().toString())
         && !ASTHelpers.findSuperMethods(symbol, state.getTypes()).isEmpty();
   }
 
   /** A method that opens with {@code CompilerAsserts.neverPartOfCompilation()}. */
-  private static boolean neverCompiled(MethodTree method, VisitorState state) {
+  static boolean neverCompiled(MethodTree method, VisitorState state) {
     var body = method.getBody();
     if (body == null || body.getStatements().isEmpty()) return false;
     return body.getStatements().get(0) instanceof ExpressionStatementTree first
