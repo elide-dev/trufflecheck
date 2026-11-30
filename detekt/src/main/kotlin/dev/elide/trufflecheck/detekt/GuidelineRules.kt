@@ -388,3 +388,32 @@ class TruffleRestrictedApi(config: Config) : TruffleRule(config, "restricted"), 
     return true
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TruffleRuntimeInitConstant
+
+/**
+ * A static `val` (top-level, `object` or companion) holding a memory layout or VarHandle (`layoutinit` types) in a
+ * class Native Image initializes at run time (#12). Active only when the class-initialization policy is configured.
+ */
+class TruffleRuntimeInitConstant(config: Config) : TruffleRule(config, "layoutinit"), RequiresAnalysisApi {
+  private val types = policy.owners("layoutinit")
+
+  override fun visitProperty(property: org.jetbrains.kotlin.psi.KtProperty) {
+    super.visitProperty(property)
+    if (!policy.classInitConfigured() || property.isVar || !isStaticProperty(property)) return
+    val owner =
+      if (property.isTopLevel) facade(property.containingKtFile)
+      else property.getStrictParentOfType<KtClassOrObject>()?.let(::binaryName) ?: return
+    if (policy.initializedAtBuildTime(owner)) return
+    analyze(property) {
+      val type = property.symbol.returnType
+      val match = types.firstOrNull { isSubtype(type, classId(it)) } ?: return
+      report(
+        property,
+        "'${property.name}' is a ${match.substringAfterLast('.')} constant in '${owner.substringAfterLast('.')}', " +
+          "which initializes at run time.",
+      )
+    }
+  }
+}

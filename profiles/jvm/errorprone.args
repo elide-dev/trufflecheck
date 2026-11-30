@@ -38,6 +38,7 @@
 -Xep:TruffleInteropSizeNarrowing:WARN
 -Xep:TruffleSystemPropertyOption:WARN
 -Xep:TruffleRestrictedApi:WARN
+-Xep:TruffleRuntimeInitConstant:WARN
 # Opt-in (see the README): enable with -Xep:TruffleCallWithoutLocation:WARN.
 -Xep:TruffleCallWithoutLocation:OFF
 -Xep:NullAway:ERROR

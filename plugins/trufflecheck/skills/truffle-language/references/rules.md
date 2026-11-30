@@ -19,7 +19,7 @@ the entry says so.
   `TruffleGenericCatch`, `TruffleFrameEscape`, `TruffleGuestLoop`, `TruffleFastPathRecursion`,
   `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`, `TruffleCallWithoutLocation`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`,
-  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`
+  `TruffleBlockingInNode`, `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`, `TruffleRuntimeInitConstant`
 - [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
   `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
@@ -590,6 +590,27 @@ var file = env.getPublicTruffleFile(path);        // good
 ```
 
 Upstream: [`TR-FILE-PRIVILEGES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#match-file-access-to-the-operations-resource-authority--tr-file-privileges), [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities), [`TR-NATIVE-PERMISSIONS`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#honor-native-access-permission-when-selecting-a-backend--tr-native-permissions)
+
+### `TruffleRuntimeInitConstant`
+
+*Warning · Java, Kotlin.*
+
+Active only when the policy's class-init lists are configured.
+
+**When it applies.** A `static final` `MemoryLayout`, `ValueLayout` or `VarHandle` lives in a class Native Image
+initializes at run time.
+
+**What goes wrong.** The constant isn't in the image heap, so accesses through it can't fold.
+
+**Why it matters.** Every access takes the generic method-handle path: several times slower than the same code with
+build-time initialization.
+
+**How to fix it.** Initialize the holder class at build time, with a static initializer free of host state.
+
+```properties
+# META-INF/native-image/…/native-image.properties
+Args = --initialize-at-build-time=com.example.lang.memory.Layouts
+```
 
 ## API hygiene
 

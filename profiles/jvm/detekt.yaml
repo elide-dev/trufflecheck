@@ -285,3 +285,5 @@ Truffle:
   TruffleCallWithoutLocation:
     # Opt-in (see the README).
     active: false
+  TruffleRuntimeInitConstant:
+    active: true
