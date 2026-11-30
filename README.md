@@ -423,7 +423,8 @@ inlines it into the interpreter and grows the image. Move it to a separate metho
 
 A loop that switches over elements of a `@CompilationFinal` array, without
 `@HostCompilerDirectives.BytecodeInterpreterSwitch`. Host compilation optimizes annotated dispatch loops for the native
-image.
+image. `@TruffleBoundary` methods and fully exploded loops (`@ExplodeLoop` other than `MERGE_EXPLODE`) aren't dispatch
+loops and aren't reported.
 
 ### Native Image
 

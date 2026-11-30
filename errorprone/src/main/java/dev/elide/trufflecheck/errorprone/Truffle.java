@@ -307,6 +307,22 @@ final class Truffle {
     return null;
   }
 
+  /** The {@code @ExplodeLoop} kind of a method ({@code FULL_UNROLL} when omitted), or null without one. */
+  static String explodeKind(Symbol symbol) {
+    if (symbol == null) return null;
+    for (var compound : symbol.getAnnotationMirrors()) {
+      if (!compound.getAnnotationType().toString().equals(EXPLODE_LOOP)) continue;
+      for (var entry : compound.getElementValues().entrySet()) {
+        if (entry.getKey().getSimpleName().contentEquals("kind")) {
+          var value = entry.getValue().getValue().toString();
+          return value.substring(value.lastIndexOf('.') + 1);
+        }
+      }
+      return "FULL_UNROLL";
+    }
+    return null;
+  }
+
   /** Inside a constructor or initializer of {@code owner} (instance or static). */
   static boolean inInitializerOf(TreePath path, Symbol owner) {
     for (var parent = path.getParentPath(); parent != null; parent = parent.getParentPath()) {

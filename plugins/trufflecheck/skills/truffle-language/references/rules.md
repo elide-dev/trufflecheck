@@ -391,7 +391,8 @@ method annotated `@HostCompilerDirectives.BytecodeInterpreterSwitch`.
 **Why.** Host compilation optimizes annotated dispatch loops for the native image's interpreter.
 
 **Fix.** Annotate the dispatch method. The rule recognizes the loop by shape, so an unusual dispatch loop may not
-be flagged.
+be flagged. A switch in a `@TruffleBoundary` method, or in a fully exploded loop (`@ExplodeLoop` other than
+`MERGE_EXPLODE`, which partial evaluation unrolls into straight-line code), isn't dispatch and isn't reported.
 
 ## Native Image
 
