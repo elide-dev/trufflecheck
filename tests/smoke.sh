@@ -75,9 +75,9 @@ ep_rules="$(jar errorprone)"
 detekt_rules="$(jar detekt)"
 
 
-# Expected findings: "<file>:<line>:<rule>" for each marker.
+# Expected findings: "<file>:<line>:<rule>" for each marker under <base>/<dir> (base defaults to tests/).
 expected() {
-  (cd "$tests" && grep -rn --include="*.$1" -o 'expect: [A-Za-z]*' "$2") |
+  (cd "${3:-$tests}" && grep -rn --include="*.$1" -o 'expect: [A-Za-z]*' "$2") |
     sed -E 's/^([^:]*):([0-9]+):expect: (.*)$/\1:\2:\3/' | sort
 }
 
@@ -104,21 +104,28 @@ checks="-XepDisableAllChecks"
 for rule in $(sed 's/.*\.//' "$root/errorprone/src/main/resources/META-INF/services/com.google.errorprone.bugpatterns.BugChecker"); do
   checks+=" -Xep:$rule:ERROR"
 done
-(
-  cd "$tests"
-  "${bin}javac" "${exports[@]}" -XDcompilePolicy=simple --should-stop=ifError=FLOW \
-    -processorpath "$errorprone:$dataflow:$ep_rules" \
-    "-Xplugin:ErrorProne $checks -XepOpt:Trufflecheck:Policy=$tests/policy.properties" \
-    -proc:none -cp "$truffle" -d "$work/java" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
-    >"$work/errorprone.log" 2>&1 || true
-)
-grep -oE '^[^ :]+\.java:[0-9]+: (error|warning): \[[A-Za-z]+\]' "$work/errorprone.log" |
-  sed -E 's/^([^:]+):([0-9]+): (error|warning): \[(.*)\]$/\1:\2:\4/' | sort >"$work/ep.got" || true
-expected java java >"$work/ep.want"
-if [[ ! -s "$work/ep.got" ]]; then
-  cat "$work/errorprone.log" >&2
-fi
-compare "error prone" "$work/ep.want" "$work/ep.got"
+
+# run_errorprone <base> <policy> <label> [extra Error Prone flags]: compiles <base>/java, compares with its markers.
+run_errorprone() {
+  local base="$1" policy="$2" label="$3" extra="${4:-}" out="$work/ep-${3// /-}"
+  mkdir -p "$out"
+  (
+    cd "$base"
+    "${bin}javac" "${exports[@]}" -XDcompilePolicy=simple --should-stop=ifError=FLOW \
+      -processorpath "$errorprone:$dataflow:$ep_rules" \
+      "-Xplugin:ErrorProne $checks -XepOpt:Trufflecheck:Policy=$policy $extra" \
+      -proc:none -cp "$truffle" -d "$out/classes" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
+      >"$out/log" 2>&1 || true
+  )
+  grep -oE '^[^ :]+\.java:[0-9]+: (error|warning): \[[A-Za-z]+\]' "$out/log" |
+    sed -E 's/^([^:]+):([0-9]+): (error|warning): \[(.*)\]$/\1:\2:\4/' | sort >"$out/got" || true
+  expected java java "$base" >"$out/want"
+  if [[ ! -s "$out/got" ]]; then
+    cat "$out/log" >&2
+  fi
+  compare "$label" "$out/want" "$out/got"
+}
+run_errorprone "$tests" "$tests/policy.properties" "error prone"
 
 # The full shipped Error Prone profile must load: every check name and flag valid. Findings aren't compared.
 profile=()
@@ -145,22 +152,27 @@ else
 fi
 
 # detekt: the shipped profile, with the overlay passed as a system property.
-(
-  cd "$tests"
-  "${bin}java" -Dtrufflecheck.policy="$tests/policy.properties" \
-    --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
-    -jar "$detekt" --analysis-mode full --base-path "$tests" \
-    --config "$root/profiles/jvm/detekt.yaml" --plugins "$detekt_rules" \
-    --input kotlin --classpath "$truffle:$stdlib" --jvm-target 21 \
-    --report "sarif:$work/detekt.sarif" >"$work/detekt.log" 2>&1 || true
-)
-if [[ ! -f "$work/detekt.sarif" ]]; then
-  cat "$work/detekt.log" >&2
-  echo "FAIL detekt produced no report" >&2
-  exit 1
-fi
-# SARIF results to "<file>:<line>:<rule>", trufflecheck rules only (rule ids are `detekt.<RuleSet>.<Rule>`).
-python3 -I -c '
+# run_detekt <base> <policy> <label>: analyzes <base>/kotlin, compares with its markers.
+run_detekt() {
+  local base="$1" policy="$2" label="$3" out="$work/detekt-${3// /-}"
+  mkdir -p "$out"
+  (
+    cd "$base"
+    "${bin}java" -Dtrufflecheck.policy="$policy" \
+      --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
+      -jar "$detekt" --analysis-mode full --base-path "$base" \
+      --config "$root/profiles/jvm/detekt.yaml" --plugins "$detekt_rules" \
+      --input kotlin --classpath "$truffle:$stdlib" --jvm-target 21 \
+      --report "sarif:$out/detekt.sarif" >"$out/log" 2>&1 || true
+  )
+  if [[ ! -f "$out/detekt.sarif" ]]; then
+    cat "$out/log" >&2
+    echo "FAIL $label: detekt produced no report" >&2
+    failed=1
+    return
+  fi
+  # SARIF results to "<file>:<line>:<rule>", trufflecheck rules only (rule ids are `detekt.<RuleSet>.<Rule>`).
+  python3 -I -c '
 import json, sys
 for run in json.load(open(sys.argv[1]))["runs"]:
     for result in run.get("results", []):
@@ -171,9 +183,24 @@ for run in json.load(open(sys.argv[1]))["runs"]:
         uri = location["artifactLocation"]["uri"].removeprefix("file://").removeprefix(sys.argv[2] + "/")
         line = location["region"]["startLine"]
         print(f"{uri}:{line}:{rule}")
-' "$work/detekt.sarif" "$tests" | sort >"$work/detekt.got"
-expected kt kotlin >"$work/detekt.want"
-compare "detekt" "$work/detekt.want" "$work/detekt.got"
+' "$out/detekt.sarif" "$base" | sort >"$out/got"
+  expected kt kotlin "$base" >"$out/want"
+  compare "$label" "$out/want" "$out/got"
+}
+run_detekt "$tests" "$tests/policy.properties" "detekt"
+
+# Policy variants: tests/variants/<name>/ holds policy.properties (applied over tests/policy.properties' defaults
+# only through its own keys), optional errorprone.flags (extra Error Prone options, one line), and java/ and kotlin/
+# fixtures checked under that policy.
+for variant in "$tests"/variants/*/; do
+  [[ -d "$variant" ]] || continue
+  variant="${variant%/}"
+  name="$(basename "$variant")"
+  flags=""
+  [[ -f "$variant/errorprone.flags" ]] && flags="$(tr '\n' ' ' <"$variant/errorprone.flags")"
+  [[ -d "$variant/java" ]] && run_errorprone "$variant" "$variant/policy.properties" "error prone ($name)" "$flags"
+  [[ -d "$variant/kotlin" ]] && run_detekt "$variant" "$variant/policy.properties" "detekt ($name)"
+done
 
 # The agent skill must cover exactly the rules that exist.
 "$tests/skill-sync.sh" || failed=1
