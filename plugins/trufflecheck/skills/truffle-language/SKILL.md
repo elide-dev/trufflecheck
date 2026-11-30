@@ -51,14 +51,19 @@ reasoning, the fix and good/bad snippets.
 - Loops over `@Children` are `@ExplodeLoop` with PE-constant bounds. `TruffleChildrenLoop`
 - `Assumption`, profile, `CallTarget`, `Shape`, `FrameDescriptor` fields are `final` or `@CompilationFinal`, never
   static profiles. `TruffleNonConstantNodeState`
+- Per-execution state lives in locals or the frame, not node fields; other node fields are `final` or
+  `@CompilationFinal`. `TruffleMutableNodeField` (opt-in)
 
 **Speculation and deoptimization**
 - `@CompilationFinal` arrays state `dimensions`. `TruffleCompilationFinalDimensions`
 - Writes to `@CompilationFinal` state come after `transferToInterpreterAndInvalidate()`.
   `TruffleCompilationFinalWrite`
-- Every invalidation records new state so the recompiled code doesn't take the same exit. `TruffleDeoptLoop`
-- Don't throw JDK runtime exceptions on the fast path; throw guest errors. `TruffleSkippedException`,
-  `TruffleStackfulException`
+- Every invalidation records new state so the recompiled code doesn't take the same exit, and lazy fields of
+  contexts or guest objects don't invalidate shared code once per object. `TruffleDeoptLoop`
+- Don't throw JDK runtime exceptions on the fast path; throw guest errors, or `SlowPathException` to hand
+  re-specialization to a caller. `TruffleSkippedException`, `TruffleStackfulException`
+- Assert required constants with `CompilerAsserts.partialEvaluationConstant`; `isPartialEvaluationConstant` is only a
+  query. `TrufflePeConstantQueryIgnored`
 - Broad `catch` blocks rethrow `ControlFlowException` and `AbstractTruffleException`. `TruffleGenericCatch`
 
 **Fast-path contents**
@@ -70,7 +75,10 @@ reasoning, the fix and good/bad snippets.
 - No direct self-recursion; recurse through the AST. `TruffleFastPathRecursion`
 - Use `@Cached` nodes/libraries and `DirectCallNode`/`IndirectCallNode`, not `getUncached()` or `CallTarget.call`.
   `TruffleUncachedOnFastPath`
-- In DSL nodes use inlined profiles. `TruffleLegacyProfile`
+- In DSL nodes use inlined profiles, and pass them the bound node (`@Bind Node node`), not `this`.
+  `TruffleLegacyProfile`, `TruffleInlinedNodeTarget`
+- In DSL nodes only execute entry points are named `execute*`. `TruffleExecuteNamedHelper`
+- Slow and uncached paths pass the calling node: `target.call(node, args)`. `TruffleCallWithoutLocation` (opt-in)
 - Boundaries that throw guest errors set `transferToInterpreterOnException = false`; slow-path message building
   lives in its own method; bytecode dispatch loops are annotated. `TruffleBoundaryExceptionPolicy`,
   `TruffleSlowPathInline`, `TruffleBytecodeSwitch`
@@ -81,9 +89,15 @@ reasoning, the fix and good/bad snippets.
 - Static initializers of build-time-initialized classes don't read the build machine (env, properties, clocks,
   locale, randomness). `TruffleHostValueInImageHeap`
 - Field updaters and `Unsafe` offsets initialize a `static final` field directly. `TruffleFieldUpdaterConstant`
+- Build-time-initialized classes hold no mutable statics; layout and `VarHandle` constants live in build-time
+  classes. `TruffleBuildTimeMutableStatic`, `TruffleRuntimeInitConstant`
+- Compiled code uses word operations or `byte[]` view handles, not `MemorySegment` accessors. `TruffleRestrictedApi`
 
 **API hygiene**
 - Guest code uses `InteropLibrary`/`@ExportLibrary`, not `org.graalvm.polyglot`. `TruffleHostInterop`
+- Host services go through the `Env` (files, environment, streams, processes, threads); settings are declared options
+  read per context. `TruffleRestrictedApi`, `TruffleSystemPropertyOption`
+- Foreign sizes stay `long` until a checked conversion. `TruffleInteropSizeNarrowing`
 - Declare interop values as `Object`, not `TruffleObject`. `TruffleDeclaredType`
 - Migrate deprecated Truffle API; suppress specific `truffle-*` DSL warnings, never all.
   `TruffleDeprecatedApi`, `TruffleDslSuppressions`
@@ -115,7 +129,17 @@ When a finding appears:
 
 ## Reviewing Truffle code
 
-Walk the diff with the checklist, and report findings by rule name so the author can look them up. Give the
+Walk the diff with the checklist, and report findings by rule name so the author can look them up.
+
+The rules cover the part of the upstream guidance a linter can see. For the rest (context lifecycle and sharing,
+option compatibility, source handling, cache validity, specialization semantics, instrumentation, the Bytecode DSL),
+use the upstream documents as the review checklist rather than this skill: the
+[Truffle language implementation guidelines](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md)
+(`TR-…`) for language code, and the
+[polyglot embedding guidelines](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/sdk/docs/PolyglotGuidelines.md)
+(`PG-…`) for code that embeds languages. Each entry says when it applies, what goes wrong, why, and how to fix it;
+cite the code when you report against one. Rules that enforce a guideline name its code in
+[references/rules.md](references/rules.md). Give the
 consequence, not just the rule: "this `HashMap.get` in a `@Specialization` fails the image build" is more useful
 than "missing boundary". Flag things the rules can't see too, such as a boundary on a hot path or a specialization
 that can never be reached, and say when a concern is your judgement rather than a rule.
