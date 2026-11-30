@@ -38,16 +38,20 @@ for target in "${targets[@]}"; do
   mkdir -p "$dir"
   relative="$(realpath --relative-to="$(cd "$dir" && pwd -P)" "$source" 2>/dev/null ||
     python3 -I -c 'import os, sys; print(os.path.relpath(sys.argv[1], os.path.realpath(sys.argv[2])))' "$source" "$dir")"
-  if [[ -L "$link" ]]; then
-    if [[ "$(readlink "$link")" == "$relative" ]]; then
-      echo "ok      $target/$name"
-      continue
+  if [[ -L "$link" && "$(readlink "$link")" == "$relative" ]]; then
+    echo "ok      $target/$name"
+  else
+    if [[ -L "$link" ]]; then
+      rm "$link"
+    elif [[ -e "$link" ]]; then
+      echo "install-skill: $link exists and isn't a symlink; move it away first" >&2
+      exit 1
     fi
-    rm "$link"
-  elif [[ -e "$link" ]]; then
-    echo "install-skill: $link exists and isn't a symlink; move it away first" >&2
-    exit 1
+    ln -s "$relative" "$link"
+    echo "linked  $target/$name -> $relative"
   fi
-  ln -s "$relative" "$link"
-  echo "linked  $target/$name -> $relative"
+  # A link under an ignored directory (.claude/ in .gitignore or .git/info/exclude) needs `git add -f`.
+  if git -C "$project" check-ignore -q "$target/$name" 2>/dev/null; then
+    echo "note    $target/$name is ignored by git; commit it with: git -C \"$project\" add -f $target/$name"
+  fi
 done
