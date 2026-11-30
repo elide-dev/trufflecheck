@@ -76,6 +76,10 @@ abstract class TruffleRule(config: Config, protected val key: String) :
   protected val policy: Policy = config.policy()
   private val exclude = policy.exclude(key)
 
+  init {
+    CompiledCode.metadata = policy.list("compiled.metadata")
+  }
+
   override fun visitKtFile(file: KtFile) {
     if (exclude != null && exclude.matcher(file.virtualFilePath).matches()) return
     super.visitKtFile(file)
@@ -85,6 +89,11 @@ abstract class TruffleRule(config: Config, protected val key: String) :
     val message = policy.message(key)
     report(Finding(Entity.from(element), if (detail == null) message else "$detail $message"))
   }
+}
+
+/** Policy facts the shared compiled-code predicate needs; every rule of a run resolves the same policy. */
+internal object CompiledCode {
+  @Volatile var metadata: Set<String> = emptySet()
 }
 
 internal fun KaSession.call(element: KtElement): KaCallableMemberCall<*, *>? =
@@ -167,9 +176,11 @@ private fun KaSession.interpreterOnly(condition: KtExpression?): Boolean {
 
 /**
  * Whether partial evaluation may reach [element]: a function or accessor of a `Node` (including its companion) or
- * an `@ExportMessage` function, not a `@TruffleBoundary`, not opening with `neverPartOfCompilation()`, not after
- * `transferToInterpreter*()` in an enclosing block, and not under `if (inInterpreter())`. Lambdas count as part of
- * their enclosing function: idiomatic Kotlin lambdas are mostly inline.
+ * an `@ExportMessage` function, not a `@TruffleBoundary`, not opening with `neverPartOfCompilation()`, not a metadata
+ * override (`compiled.metadata`), not after `transferToInterpreter*()` in an enclosing block, not under
+ * `if (inInterpreter())`, and not in a `catch (e: SlowPathException)` handler. Constructors, `init` blocks and
+ * property initializers don't count. Lambdas count as part of their enclosing function: idiomatic Kotlin lambdas are
+ * mostly inline.
  */
 internal fun KaSession.inPartialEvaluation(element: KtElement): Boolean {
   var child: com.intellij.psi.PsiElement = element
@@ -215,6 +226,12 @@ internal fun KaSession.inPartialEvaluation(element: KtElement): Boolean {
   if (symbol.annotations.contains(Truffle.BOUNDARY)) return false
   val body = (function as? KtNamedFunction)?.bodyBlockExpression ?: (function as? KtPropertyAccessor)?.bodyBlockExpression
   if (isDirective(body?.statements?.firstOrNull(), Truffle.ASSERTS, "neverPartOfCompilation")) return false
+  // Overrides of metadata methods (`compiled.metadata`: toString, getName, …) describe a node; they never compile.
+  if (function is KtNamedFunction && function.hasModifier(KtTokens.OVERRIDE_KEYWORD) &&
+    function.valueParameters.isEmpty() && function.receiverTypeReference == null &&
+    function.name in CompiledCode.metadata) {
+    return false
+  }
   val type =
     if (owner is KtObjectDeclaration && owner.isCompanion()) owner.containingClassOrObject else owner
   if (extendsNode(type)) return true

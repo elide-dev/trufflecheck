@@ -188,7 +188,10 @@ Each rule is listed with its default severity and the languages it covers. Jump 
 > excludes:
 >
 > - `@TruffleBoundary` methods, and methods opening with `CompilerAsserts.neverPartOfCompilation()`;
-> - code after `transferToInterpreter*()`;
+> - constructors and initializers, and overrides of metadata methods (`toString`, `getName`, `getQualifiedName`,
+>   `getDebugProperties`, `getDescription`; the list is the `compiled.metadata` policy key);
+> - code after `transferToInterpreter*()`, and `catch (SlowPathException …)` handlers (including
+>   `UnexpectedResultException`), which only run after a deoptimizing throw;
 > - branches guarded by `inInterpreter()` or `inInterpreterFastPath()`, and the `else` of `inCompiledCode()`;
 > - `shouldNotReachHere(…)` arguments and `interpreterOnly(…)` lambdas;
 > - Java lambdas, and DSL-generated (`@GeneratedBy`) classes.

@@ -25,9 +25,14 @@ abstract class TruffleChecker extends BugChecker {
   private final Pattern exclude;
 
   TruffleChecker(ErrorProneFlags flags, String rule) {
-    this.policy = Policy.resolve(flags.get(FLAG).orElse(null));
+    this.policy = policyFor(flags);
     this.rule = rule;
     this.exclude = policy.exclude(rule);
+  }
+
+  /** The policy Error Prone's flags select. */
+  static Policy policyFor(ErrorProneFlags flags) {
+    return Policy.resolve(flags.get(FLAG).orElse(null));
   }
 
   /** Whether this rule should stay quiet at the current path. */

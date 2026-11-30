@@ -27,7 +27,10 @@ runtime-compilation blocklist or the image build fails.
 Not compiled code, so the fast-path restrictions don't apply:
 
 - `@TruffleBoundary` methods, and methods opening with `CompilerAsserts.neverPartOfCompilation()`;
-- code after `transferToInterpreter()` / `transferToInterpreterAndInvalidate()`;
+- constructors and initializers, and overrides of metadata methods such as `toString`, `getName`,
+  `getQualifiedName` and `getDebugProperties` (the policy's `compiled.metadata` list);
+- code after `transferToInterpreter()` / `transferToInterpreterAndInvalidate()`, and `catch (SlowPathException …)`
+  handlers (including `UnexpectedResultException`), which only run after a deoptimizing throw;
 - branches guarded by `inInterpreter()` or `inInterpreterFastPath()`, and the `else` of `inCompiledCode()`;
 - `shouldNotReachHere(…)` arguments and `interpreterOnly(…)` lambdas;
 - Java lambdas, and DSL-generated (`@GeneratedBy`) classes.
