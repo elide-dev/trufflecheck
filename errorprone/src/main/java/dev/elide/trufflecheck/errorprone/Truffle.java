@@ -5,6 +5,7 @@
 
 package dev.elide.trufflecheck.errorprone;
 
+import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.BlockTree;
@@ -27,6 +28,7 @@ import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** Truffle API names and the shared notion of "code partial evaluation may reach". */
@@ -131,9 +133,10 @@ final class Truffle {
 
   /**
    * Whether partial evaluation may reach the current path: a method of a {@code Node} (static or
-   * not), or an {@code @ExportMessage} method, that is not a {@code @TruffleBoundary}, outside a
-   * lambda, not after {@code transferToInterpreter*()} in an enclosing block, and not in a branch
-   * guarded by {@code inInterpreter()}.
+   * not), or an {@code @ExportMessage} method, that is not a {@code @TruffleBoundary}, a constructor
+   * or initializer, or a metadata override ({@code compiled.metadata}); outside a lambda, not after
+   * {@code transferToInterpreter*()} in an enclosing block, not in a branch guarded by {@code
+   * inInterpreter()}, and not in a {@code catch (SlowPathException …)} handler.
    */
   static boolean inPartialEvaluation(VisitorState state) {
     return inPartialEvaluation(state.getPath(), state);
@@ -177,7 +180,9 @@ final class Truffle {
     if (method == null || owner == null) return false;
     var symbol = ASTHelpers.getSymbol(method);
     if (symbol == null || ASTHelpers.hasAnnotation(symbol, BOUNDARY, state)) return false;
-    if (neverCompiled(method, state)) return false;
+    // Nodes are built in the interpreter (specialization runs behind a transfer); initializers too.
+    if (symbol.isConstructor()) return false;
+    if (neverCompiled(method, state) || metadata(symbol, state)) return false;
     var type = ASTHelpers.getSymbol(owner);
     if (type == null) return false;
     if (isNode(type.type, state)) return true;
@@ -221,6 +226,29 @@ final class Truffle {
       child = tree;
     }
     return false;
+  }
+
+  private static ErrorProneFlags metadataFlags;
+  private static Set<String> metadataNames = Set.of();
+
+  /**
+   * An override of a metadata method ({@code compiled.metadata}: {@code toString}, {@code getName},
+   * {@code getQualifiedName}, {@code getDebugProperties}, …) that the runtime and tools call to
+   * describe a node, never from compiled code.
+   */
+  private static boolean metadata(Symbol.MethodSymbol symbol, VisitorState state) {
+    if (!symbol.getParameters().isEmpty() || symbol.isStatic()) return false;
+    Set<String> names;
+    synchronized (Truffle.class) {
+      var flags = state.errorProneOptions().getFlags();
+      if (flags != metadataFlags) {
+        metadataNames = TruffleChecker.policyFor(flags).list("compiled.metadata");
+        metadataFlags = flags;
+      }
+      names = metadataNames;
+    }
+    return names.contains(symbol.getSimpleName().toString())
+        && !ASTHelpers.findSuperMethods(symbol, state.getTypes()).isEmpty();
   }
 
   /** A method that opens with {@code CompilerAsserts.neverPartOfCompilation()}. */
