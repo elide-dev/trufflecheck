@@ -222,8 +222,17 @@ public final class Policy {
 
   /** {@code Type#method} entries under {@code key}; a malformed entry fails loudly. */
   public List<Call> calls(String key) {
+    return parseCalls(key, split(required(key)));
+  }
+
+  /** {@code Type#method} entries under {@code key}; empty when unset. */
+  public List<Call> optionalCalls(String key) {
+    return parseCalls(key, list(key));
+  }
+
+  private static List<Call> parseCalls(String key, Set<String> entries) {
     var out = new ArrayList<Call>();
-    for (var entry : split(required(key))) {
+    for (var entry : entries) {
       var split = entry.indexOf('#');
       if (split <= 0 || split == entry.length() - 1 || entry.indexOf('#', split + 1) >= 0) {
         throw new IllegalStateException(

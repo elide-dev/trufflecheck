@@ -128,8 +128,8 @@ internal fun KaSession.isNode(type: KaType?): Boolean =
   isSubtype(type, Truffle.NODE) || isSubtype(type, Truffle.NODE_INTERFACE)
 
 /** Matches `Owner#method` and `Owner#<init>` policy entries against resolved calls, including overrides. */
-internal class Calls(policy: Policy, key: String) {
-  private val entries = policy.calls(key)
+internal class Calls(policy: Policy, key: String, optional: Boolean = false) {
+  private val entries = if (optional) policy.optionalCalls(key) else policy.calls(key)
 
   fun matches(session: KaSession, element: KtElement): Boolean =
     with(session) {

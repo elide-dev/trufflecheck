@@ -436,6 +436,12 @@ static final String HOME = System.getenv("HOME");                 // bad in a bu
 static String home() { return System.getenv("HOME"); }            // good: read at run time
 ```
 
+Sealing a value at build time is sometimes the point. Suppress (or list the call in `hostvalue.allow`) only when the
+build machine's value is the one the image must have: a build-time `ServiceLoader.load(…)` in a holder that seals the
+backends linked into the image, or a host property that equals the target's because `native-image` builds for the
+platform it runs on (`os.name`, `os.arch`, `line.separator`, `file.separator`). Never for user, machine or moment
+state: home and working directories, environment variables, clocks, randomness, CPU counts, memory sizes.
+
 ### `TruffleStaticContextState`
 
 *Error · Java, Kotlin.*

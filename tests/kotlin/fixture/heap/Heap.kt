@@ -3,6 +3,7 @@
 package fixture.heap
 
 import java.util.Random
+import java.util.ServiceLoader
 
 val home: String? = System.getProperty("user.home") // expect: TruffleHostValueInImageHeap
 
@@ -11,6 +12,9 @@ object KHeap {
   val clock = KClock() // expect: TruffleHostValueInImageHeap
   val started = startedAt() // expect: TruffleHostValueInImageHeap
   val lazy: () -> Long = { System.nanoTime() }
+  // Allowed by the test policy (hostvalue.allow): deliberate build-time values.
+  val backends: ServiceLoader<Runnable> = ServiceLoader.load(Runnable::class.java)
+  val newline: String = System.lineSeparator()
 
   init {
     val now = System.currentTimeMillis() // expect: TruffleHostValueInImageHeap
