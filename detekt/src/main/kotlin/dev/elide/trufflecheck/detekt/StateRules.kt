@@ -143,6 +143,13 @@ class TruffleStaticContextState(config: Config) : TruffleRule(config, "contextst
   private val types = policy.owners("contextstate")
   private val allow = policy.list("contextstate.allow")
 
+  /** `XNodeGen.getUncached()`, `InteropLibrary.getUncached()`, …: a shared, unadoptable singleton already. */
+  private fun KaSession.uncached(initializer: KtExpression?): Boolean {
+    val value = (initializer as? KtDotQualifiedExpression)?.selectorExpression ?: initializer
+    val call = value as? KtCallExpression ?: return false
+    return call(call)?.partiallyAppliedSymbol?.symbol?.callableId?.callableName?.asString() == "getUncached"
+  }
+
   override fun visitProperty(property: KtProperty) {
     super.visitProperty(property)
     if (!isStatic(property)) return
@@ -150,6 +157,7 @@ class TruffleStaticContextState(config: Config) : TruffleRule(config, "contextst
       val type = property.symbol.returnType
       if (allow.any { isSubtype(type, classId(it)) }) return
       if (isSubtype(type, Truffle.NODE) && isSubtype(type, UNADOPTABLE)) return
+      if (uncached(property.initializer)) return
       val banned = types.firstOrNull { isSubtype(type, classId(it)) } ?: return
       report(property, "'${property.name}' holds a ${banned.substringAfterLast('.')}.")
     }

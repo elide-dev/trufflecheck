@@ -425,8 +425,9 @@ the language instance, a `CallTarget`, an adoptable node, a `Thread` or a `Threa
 **Why.** Statics are shared across contexts and engines, frozen into the image heap under build-time
 initialization, and break context pre-initialization.
 
-**Fix.** Use `ContextReference`, `LanguageReference`, `ContextLocal`/`ContextThreadLocal`, or an `UnadoptableNode`
-for a shared node.
+**Fix.** Use `ContextReference`, `LanguageReference`, `ContextLocal`/`ContextThreadLocal`. Give each AST its own
+`@Child` helper (TR-ADOPTION); a node shared on purpose must be unadoptable: an `UnadoptableNode`, or the uncached
+instance from `getUncached()`, which the rule accepts as a static field's initializer.
 
 ### `TruffleBlockingInNode`
 
