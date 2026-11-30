@@ -144,7 +144,7 @@ java_library(
         # Relative to the execroot, where JavaBuilder runs; paths inside the policy are relative to the policy file.
         "-XepOpt:Trufflecheck:Policy=bazel/trufflecheck/trufflecheck.properties",
         # Single keys can also be passed directly, without a file.
-        "-XepOpt:Trufflecheck:hostinterop.scope=com.example.mylang",
+        "-XepOpt:Trufflecheck:language.scope=com.example.mylang",
     ],
 )
 ```
@@ -176,7 +176,8 @@ time. Put them in a properties file:
 
 ```properties
 # trufflecheck.properties (paths are relative to this file)
-hostinterop.scope=com.example.mylang
+# Your language-implementation packages; rules about guest code apply there:
+language.scope=com.example.mylang
 # Read --initialize-at-build-time/--initialize-at-run-time from META-INF/native-image/**/native-image.properties:
 classinit.native-image=src/main/resources
 # ...or keep explicit lists, one class or package prefix per line:
@@ -554,9 +555,10 @@ Image recomputes offsets only in that shape; anything else bakes in the build JV
 
 🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
 
-Each reference to an `org.graalvm.polyglot` type in guest-implementation packages (`hostinterop.scope`). The embedding
-API is for hosts; guest code should use `InteropLibrary` and `@ExportLibrary`. Imports aren't reported, so a reviewed
-crossing can be suppressed on its own method. `SandboxPolicy` and `ByteSequence` are allowed.
+Each reference to an `org.graalvm.polyglot` type in guest-implementation packages (`hostinterop.scope`, which defaults
+to `language.scope`). The embedding API is for hosts; guest code should use `InteropLibrary` and `@ExportLibrary`.
+Imports aren't reported, so a reviewed crossing can be suppressed on its own method. `SandboxPolicy` and
+`ByteSequence` are allowed.
 
 ---
 

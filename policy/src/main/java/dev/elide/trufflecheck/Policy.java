@@ -347,9 +347,14 @@ public final class Policy {
     return value.isEmpty() ? fallback : value;
   }
 
-  /** Packages the rule applies in; empty when unset, which leaves scoped rules inactive. */
+  /**
+   * Packages the rule applies in: {@code <rule>.scope}, or {@code language.scope} (the project's
+   * language-implementation packages) when the rule's own key is absent. Empty leaves scoped rules
+   * inactive.
+   */
   public Set<String> scope(String rule) {
-    return list(rule + ".scope");
+    var key = rule + ".scope";
+    return rules.containsKey(key) ? list(key) : list("language.scope");
   }
 
   /** Source paths the rule skips ({@code <rule>.exclude}, a regex on the file path), or null. */
