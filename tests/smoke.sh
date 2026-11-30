@@ -77,7 +77,7 @@ detekt_rules="$(jar detekt)"
 
 # Expected findings: "<file>:<line>:<rule>" for each marker under <base>/<dir> (base defaults to tests/).
 expected() {
-  (cd "${3:-$tests}" && grep -rn --include="*.$1" -o 'expect: [A-Za-z]*' "$2") |
+  (cd "${3:-$tests}" && grep -rn --include="*.$1" -o 'expect: [A-Za-z]*' "$2" || true) |
     sed -E 's/^([^:]*):([0-9]+):expect: (.*)$/\1:\2:\3/' | sort
 }
 
@@ -125,8 +125,12 @@ run_errorprone() {
   grep -oE '^[^ :]+\.java:[0-9]+: (error|warning|Note): \[[A-Za-z]+\]' "$out/log" |
     sed -E 's/^([^:]+):([0-9]+): (error|warning|Note): \[(.*)\]$/\1:\2:\4/' | sort >"$out/got" || true
   expected java java "$base" >"$out/want"
-  if [[ ! -s "$out/got" ]]; then
-    cat "$out/log" >&2
+  # Fixtures must compile: an error that isn't a rule finding means the fixture (or the classpath) is broken.
+  if grep -qE '\.java:[0-9]+: error: [^[]' "$out/log"; then
+    echo "FAIL $label: fixtures don't compile"
+    grep -E '\.java:[0-9]+: error: [^[]' "$out/log" | head -5
+    failed=1
+    return
   fi
   compare "$label" "$out/want" "$out/got"
 }
