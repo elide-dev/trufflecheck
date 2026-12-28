@@ -98,6 +98,9 @@ public final class Policy {
       "TruffleExecuteNamedHelper", "executehelper",
       "TruffleInlinedNodeTarget", "inlinetarget",
       "TrufflePeConstantQueryIgnored", "peconstant",
+      "TruffleHostClassLoaderBypass", "hostclassloader",
+      "TruffleDataSessionScope", "truffledatasession",
+      "TruffleDataTapeEscape", "truffledatatape",
     };
     for (int i = 0; i < pairs.length; i += 2) PREFIXES.put(pairs[i], pairs[i + 1]);
   }

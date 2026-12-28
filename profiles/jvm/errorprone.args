@@ -30,6 +30,9 @@
 -Xep:TruffleDslSuppressions:ERROR
 -Xep:TrufflePeConstantQueryIgnored:ERROR
 -Xep:TruffleInlinedNodeTarget:ERROR
+-Xep:TruffleHostClassLoaderBypass:ERROR
+-Xep:TruffleDataSessionScope:ERROR
+-Xep:TruffleDataTapeEscape:ERROR
 -Xep:TruffleChildrenLoop:WARN
 -Xep:TruffleDeoptLoop:WARN
 -Xep:TruffleGuestLoop:WARN

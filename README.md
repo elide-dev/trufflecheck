@@ -15,7 +15,7 @@ as **GraalVM Native Image** (SubstrateVM) binaries.
 
 ---
 
-- **Rules:** 38 Error Prone checks for Java and a matching detekt rule set for Kotlin. They catch partial-evaluation,
+- **Rules:** 41 Error Prone checks for Java and a matching detekt rule set for Kotlin. They catch partial-evaluation,
   deoptimization and image-heap hazards that compile cleanly but break or slow down a native image.
 - **Profiles:** shared settings for Error Prone/NullAway, detekt, CPD, cargo-deny, clippy, rustfmt, Biome and tsconfig.
 
@@ -245,6 +245,9 @@ being silently ignored.
 | `TruffleExecuteNamedHelper` | `executehelper` |
 | `TruffleInlinedNodeTarget` | `inlinetarget` |
 | `TrufflePeConstantQueryIgnored` | `peconstant` |
+| `TruffleHostClassLoaderBypass` | `hostclassloader` |
+| `TruffleDataSessionScope` | `truffledatasession` |
+| `TruffleDataTapeEscape` | `truffledatatape` |
 
 Keys shared by several rules: `language.scope` (the language packages scoped rules default to), `compiled.metadata`,
 `compiled.follow` and `compiled.never` (the compiled-code predicate), `cfwrite.owners` (`TruffleCompilationFinalWrite` and `TruffleDeoptLoop`),
@@ -371,8 +374,11 @@ one exists. Jump to a rule from the [index](#rule-index), or browse by category:
 | [`TruffleRestrictedApi`](#trufflerestrictedapi) | 🟠 Warning | Java, Kotlin |
 | [`TruffleRuntimeInitConstant`](#truffleruntimeinitconstant) | 🟠 Warning | Java, Kotlin |
 | [`TruffleBuildTimeMutableStatic`](#trufflebuildtimemutablestatic) | 🟠 Warning | Java, Kotlin |
+| [`TruffleDataSessionScope`](#truffledatasessionscope) | 🔴 Error | Java, Kotlin |
+| [`TruffleDataTapeEscape`](#truffledatatapeescape) | 🔴 Error | Java, Kotlin |
 | **[API hygiene](#api-hygiene)** | | |
 | [`TruffleHostInterop`](#trufflehostinterop) | 🔴 Error | Java, Kotlin |
+| [`TruffleHostClassLoaderBypass`](#trufflehostclassloaderbypass) | 🔴 Error | Java, Kotlin |
 | [`TruffleStackfulException`](#trufflestackfulexception) | 🔴 Error | Java, Kotlin |
 | [`TruffleForbiddenCollection`](#truffleforbiddencollection) | 🔴 Error | Java, Kotlin |
 | [`TruffleDeclaredType`](#truffledeclaredtype) | 🟠 Warning | Java, Kotlin |
@@ -944,6 +950,48 @@ That state is then shared by every context and every run of the image, and whate
 (`ContextLocal` or the context object), or initialize the class at run time. A field kept mutable on purpose takes a
 `mutablestatic.marker` annotation. Arrays aren't reported: most static arrays are lookup tables.
 
+---
+
+#### `TruffleDataSessionScope`
+
+🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** Code opens a native TruffleData session, stream, message or mapping (`JsonSession`, `CsvSession`,
+`TapeSession`, `TapeStream`, `JsonMessage`, `CsvMapping`; the `truffledatasession` policy list).
+
+**What goes wrong.** The resource is opened outside `try`-with-resources (`.use { … }` in Kotlin), isn't returned
+directly from a factory helper, and isn't closed explicitly. Chained calls such as
+`try (var msg = JsonSession.open().decode(bytes))` are reported too, because the intermediate `JsonSession` is never
+closed.
+
+**Why it matters.** Each session, stream or message owns off-heap native memory. Leaving one unclosed leaks native
+arenas for the life of the process.
+
+**How to fix it.** Open both the session and any decoded message in `try`-with-resources (`.use { … }` in Kotlin),
+return the session directly from a dedicated factory helper, or close it in a `finally` block (or in `close()` when a
+wrapper `AutoCloseable` owns the field).
+
+---
+
+#### `TruffleDataTapeEscape`
+
+🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+**When it applies.** Code reads borrowed `TapeValue` views inside a TruffleData `try`-with-resources block (`.use { … }`
+in Kotlin) or a `TapeSession.with(…)` borrow callback.
+
+**What goes wrong.** A borrowed `TapeValue` (or an array, collection or closure carrying one) escapes the scope:
+returned from the block or callback, stored in a field or an outer local variable, added to an outer array, collection
+or `AtomicReference`, or captured by a lambda or task that outlives the scope. Static `TapeValue` fields are reported
+everywhere.
+
+**Why it matters.** A borrowed `TapeValue` points directly into native session or message memory that `close()` (or the
+end of `with(…)`) frees. Reading it after the scope ends accesses released native memory or fails closed-owner checks.
+
+**How to fix it.** Materialize owned Java or Truffle values (`stringValue()`, `longValue()`, `TruffleString`) inside the
+scope before returning, or call `snapshot()` to copy the tape onto the managed heap (`TapeSnapshot`) when the tree
+itself must outlive the session.
+
 ### API hygiene
 
 ---
@@ -963,6 +1011,29 @@ works with host or foreign values.
 be suppressed on its own method. `SandboxPolicy` and `ByteSequence` are allowed.
 
 Upstream: [`TR-SPI-INTEROP`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#use-the-interop-protocol-inside-guest-execution--tr-spi-interop)
+
+---
+
+#### `TruffleHostClassLoaderBypass`
+
+🔴 **Error** · Java, Kotlin &nbsp;<sup>[↑ index](#rule-index)</sup>
+
+Active only when `language.scope` (or `hostclassloader.scope`) lists the project's language packages.
+
+**When it applies.** Guest-implementation code resolves host or JDK classes.
+
+**What goes wrong.** It calls `ClassLoader.getPlatformClassLoader()`, `ClassLoader.getSystemClassLoader()` or
+`Class.forName(…)` directly (including method references), instead of going through `TruffleLanguage.Env`.
+
+**Why it matters.** Direct class-loader and `Class.forName` lookups bypass `TruffleLanguage.Env`'s host-lookup
+permission and class filter (`allowHostClassLookup`, `HostAccess.NONE`), exposing host and JDK classes in contexts that
+forbade host access. Host embedder and CLI packages outside `language.scope` aren't reported.
+
+**How to fix it.** Check `env.isHostLookupAllowed()` and resolve host symbols through `env.lookupHostSymbol(name)`.
+Keep reviewed runtime-internal bindings in an allowlisted gateway class (`hostclassloader.allow`), mark them with a
+`hostclassloader.marker` annotation, or gate them behind an explicit language option.
+
+Upstream: [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities)
 
 ---
 

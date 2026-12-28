@@ -65,6 +65,9 @@ class TruffleRules : RuleSetProvider {
         ::TruffleExecuteNamedHelper,
         ::TruffleInlinedNodeTarget,
         ::TrufflePeConstantQueryIgnored,
+        ::TruffleHostClassLoaderBypass,
+        ::TruffleDataSessionScope,
+        ::TruffleDataTapeEscape,
       ),
     )
 }

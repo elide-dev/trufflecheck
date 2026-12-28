@@ -21,10 +21,11 @@ the entry says so.
   `TruffleUncachedOnFastPath`, `TruffleBoundaryExceptionPolicy`, `TruffleSlowPathInline`, `TruffleBytecodeSwitch`,
   `TruffleCallWithoutLocation`, `TrufflePeConstantQueryIgnored`, `TruffleInlinedNodeTarget`
 - [Native Image](#native-image): `TruffleHostValueInImageHeap`, `TruffleStaticContextState`, `TruffleBlockingInNode`,
-  `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`, `TruffleRuntimeInitConstant`, `TruffleBuildTimeMutableStatic`
-- [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleStackfulException`, `TruffleForbiddenCollection`,
-  `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`, `TruffleLegacyProfile`,
-  `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
+  `TruffleFieldUpdaterConstant`, `TruffleRestrictedApi`, `TruffleRuntimeInitConstant`, `TruffleBuildTimeMutableStatic`,
+  `TruffleDataSessionScope`, `TruffleDataTapeEscape`
+- [API hygiene](#api-hygiene): `TruffleHostInterop`, `TruffleHostClassLoaderBypass`, `TruffleStackfulException`,
+  `TruffleForbiddenCollection`, `TruffleDeclaredType`, `TruffleDeprecatedApi`, `TruffleDslSuppressions`,
+  `TruffleLegacyProfile`, `TruffleExecuteNamedHelper`, `TruffleInteropSizeNarrowing`, `TruffleSystemPropertyOption`
 - [Kotlin only](#kotlin-only): `TruffleKotlinNodeHazards`, `TruffleAnalysisError`
 
 ## Node trees
@@ -723,6 +724,62 @@ static final Map<String, Entry> CACHE = new HashMap<>();   // bad in a build-tim
 static final Map<String, Entry> TABLE = Map.of(…);          // good
 ```
 
+### `TruffleDataSessionScope`
+
+*Error · Java, Kotlin.*
+
+**When it applies.** Code opens a native TruffleData session, stream, message or mapping (`JsonSession`, `CsvSession`,
+`TapeSession`, `TapeStream`, `JsonMessage`, `CsvMapping`).
+
+**What goes wrong.** The session or message is opened outside `try`-with-resources (`.use { … }` in Kotlin), isn't
+returned directly from a factory helper, and isn't closed explicitly. Chaining `JsonSession.open().decode(bytes)` inside
+`try` is flagged too, because the temporary `JsonSession` is leaked.
+
+**Why it matters.** Native sessions and messages hold off-heap arenas that the garbage collector does not reclaim.
+
+**How to fix it.** Bind each native resource in `try`-with-resources (`.use { … }` in Kotlin), return it directly from
+a factory helper, or close it in `finally` (or in `close()` of an owning `AutoCloseable`).
+
+```java
+try (var msg = JsonSession.open().decode(bytes)) { … }    // bad: JsonSession is never closed
+
+try (var session = JsonSession.open();                    // good: both close deterministically
+    var msg = session.decode(bytes)) {
+  …
+}
+```
+
+### `TruffleDataTapeEscape`
+
+*Error · Java, Kotlin.*
+
+**When it applies.** Code reads borrowed `TapeValue` views inside a TruffleData `try`-with-resources block (`.use { … }`
+in Kotlin) or a `TapeSession.with(…)` borrow callback.
+
+**What goes wrong.** A borrowed `TapeValue` escapes the scope: returned from the block or `with(…)` callback, assigned
+to a field or an outer variable, written into an outer array, collection or `AtomicReference`, or captured by a lambda
+or asynchronous task that outlives the scope.
+
+**Why it matters.** A borrowed `TapeValue` reads directly from native memory freed when the session, message or borrow
+callback ends. Using it afterwards reads freed memory or fails closed-owner checks.
+
+**How to fix it.** Materialize owned Java or Truffle values (`stringValue()`, `longValue()`, `TruffleString`) while the
+scope is open, or call `snapshot()` to copy the tape onto a heap `TapeSnapshot` before returning or storing it.
+
+```java
+try (var session = JsonSession.open(); var msg = session.decode(bytes)) {
+  return msg.root();                                      // bad: msg closes on return
+}
+
+try (var session = JsonSession.open(); var msg = session.decode(bytes)) {
+  return msg.root().stringValue();                        // good: owned String
+}
+
+try (var session = JsonSession.open(); var msg = session.decode(bytes)) {
+  return msg.snapshot();                                  // good: heap copy outlives session
+}
+```
+
 ## API hygiene
 
 ### `TruffleHostInterop`
@@ -740,6 +797,35 @@ embedding boundary. Imports aren't reported, so a reviewed crossing can be suppr
 and `ByteSequence` are allowed.
 
 Upstream: [`TR-SPI-INTEROP`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#use-the-interop-protocol-inside-guest-execution--tr-spi-interop)
+
+### `TruffleHostClassLoaderBypass`
+
+*Error · Java, Kotlin.* Active only when the policy sets `language.scope` (or `hostclassloader.scope`) to the
+guest-implementation packages.
+
+**When it applies.** Guest-implementation code resolves host or JDK classes.
+
+**What goes wrong.** It calls `ClassLoader.getPlatformClassLoader()`, `ClassLoader.getSystemClassLoader()` or
+`Class.forName(…)` directly, or takes a method reference to one.
+
+**Why it matters.** Those calls bypass `TruffleLanguage.Env`, exposing host and platform classes even when the embedder
+disabled host lookup (`allowHostClassLookup(false)` / `HostAccess.NONE`). Host embedder and CLI packages outside
+`language.scope` aren't flagged.
+
+**How to fix it.** Check `env.isHostLookupAllowed()` and resolve host classes with `env.lookupHostSymbol(name)`, or
+gate internal runtime bindings behind an explicit language option in an allowlisted gateway class
+(`hostclassloader.allow`).
+
+```java
+var type = Class.forName(name, false, ClassLoader.getPlatformClassLoader());   // bad: ignores HostAccess.NONE
+
+if (!env.isHostLookupAllowed()) {                                              // good: honors Env policy
+  throw guestHostLookupDenied(name);
+}
+var symbol = env.lookupHostSymbol(name);
+```
+
+Upstream: [`TR-ENV-CAPABILITIES`](https://github.com/oracle/graal/blob/5af550902a02cb4b9cab6a632d406f72c03cfc5f/truffle/docs/TruffleGuidelines.md#derive-host-service-availability-from-the-environment-grant--tr-env-capabilities)
 
 ### `TruffleStackfulException`
 

@@ -292,3 +292,9 @@ Truffle:
   TruffleMutableNodeField:
     # Opt-in (see the README).
     active: false
+  TruffleHostClassLoaderBypass:
+    active: true
+  TruffleDataSessionScope:
+    active: true
+  TruffleDataTapeEscape:
+    active: true
