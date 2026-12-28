@@ -208,6 +208,77 @@ class TruffleSystemPropertyOption(config: Config) : TruffleRule(config, "sysprop
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// TruffleHostClassLoaderBypass
+
+/**
+ * In guest-implementation packages (`hostclassloader.scope`, defaulting to `language.scope`), direct
+ * `ClassLoader.getPlatformClassLoader()`, `ClassLoader.getSystemClassLoader()` and `Class.forName(…)` lookups bypass
+ * `TruffleLanguage.Env`'s host-lookup permission and class filter (`allowHostClassLookup` / `HostAccess.NONE`).
+ */
+class TruffleHostClassLoaderBypass(config: Config) : TruffleRule(config, "hostclassloader"), RequiresAnalysisApi {
+  private val calls = Calls(policy, "hostclassloader")
+  private val entries = policy.calls("hostclassloader")
+  private val scope = policy.scope("hostclassloader")
+  private val allow = policy.list("hostclassloader.allow")
+  private val markers = policy.list("hostclassloader.marker")
+
+  override fun visitCallExpression(expression: KtCallExpression) {
+    super.visitCallExpression(expression)
+    if (scope.isEmpty() || !Policy.inPackages(expression.containingKtFile.packageFqName.asString(), scope)) return
+    analyze(expression) {
+      if (!calls.matches(this, expression) || exempted(expression)) return
+      val id = call(expression)?.partiallyAppliedSymbol?.symbol?.callableId
+      val display =
+        if (id?.classId != null) "${id.classId!!.shortClassName}.${id.callableName}"
+        else expression.calleeExpression?.text ?: expression.text
+      report(expression, "'$display' bypasses the context's host lookup policy.")
+    }
+  }
+
+  override fun visitCallableReferenceExpression(expression: org.jetbrains.kotlin.psi.KtCallableReferenceExpression) {
+    super.visitCallableReferenceExpression(expression)
+    if (scope.isEmpty() || !Policy.inPackages(expression.containingKtFile.packageFqName.asString(), scope)) return
+    analyze(expression) {
+      val symbol =
+        expression.callableReference.mainReference.resolveToSymbol()
+          as? org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol ?: return
+      val id = symbol.callableId ?: return
+      val owner = id.classId?.asSingleFqName()?.asString() ?: return
+      val name = id.callableName.asString()
+      val matched =
+        entries.any { entry ->
+          !entry.constructor() &&
+            entry.method() == name &&
+            (owner == entry.owner() || isSubtype(findClass(id.classId!!)?.defaultType, classId(entry.owner())))
+        }
+      if (!matched || exempted(expression)) return
+      report(expression, "'${id.classId!!.shortClassName}.$name' bypasses the context's host lookup policy.")
+    }
+  }
+
+  private fun KaSession.exempted(element: KtElement): Boolean {
+    var current: com.intellij.psi.PsiElement? = element
+    while (current != null) {
+      if (current is KtClassOrObject) {
+        val fq = current.fqName?.asString()
+        if (fq != null && Policy.inPackages(fq, allow)) return true
+      }
+      if (current is org.jetbrains.kotlin.psi.KtDeclaration &&
+        current !is KtParameter &&
+        markers.isNotEmpty()
+      ) {
+        val annotations =
+          runCatching { current.symbol.annotations.mapNotNull { it.classId?.asSingleFqName()?.asString() } }
+            .getOrDefault(emptyList())
+        if (annotations.any { it in markers }) return true
+      }
+      current = current.parent
+    }
+    return false
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // TruffleCallWithoutLocation
 
 /**

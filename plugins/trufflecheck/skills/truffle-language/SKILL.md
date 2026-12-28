@@ -94,10 +94,15 @@ reasoning, the fix and good/bad snippets.
 - Field updaters and `Unsafe` offsets initialize a `static final` field directly. `TruffleFieldUpdaterConstant`
 - Build-time-initialized classes hold no mutable statics; layout and `VarHandle` constants live in build-time
   classes. `TruffleBuildTimeMutableStatic`, `TruffleRuntimeInitConstant`
+- Native TruffleData sessions (`JsonSession`, `CsvSession`, `JsonMessage`) open in `try`-with-resources (`.use` in
+  Kotlin), and borrowed `TapeValue` views never escape that scope. `TruffleDataSessionScope`, `TruffleDataTapeEscape`
 - Compiled code uses word operations or `byte[]` view handles, not `MemorySegment` accessors. `TruffleRestrictedApi`
 
 **API hygiene**
 - Guest code uses `InteropLibrary`/`@ExportLibrary`, not `org.graalvm.polyglot`. `TruffleHostInterop`
+- Host class resolution goes through `Env.isHostLookupAllowed()` and `Env.lookupHostSymbol`, never direct
+  `ClassLoader.getPlatformClassLoader()`, `ClassLoader.getSystemClassLoader()` or `Class.forName`.
+  `TruffleHostClassLoaderBypass`
 - Host services go through the `Env` (files, environment, streams, processes, threads); settings are declared options
   read per context. `TruffleRestrictedApi`, `TruffleSystemPropertyOption`
 - Foreign sizes stay `long` until a checked conversion. `TruffleInteropSizeNarrowing`

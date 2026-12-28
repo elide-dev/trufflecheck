@@ -49,7 +49,13 @@ fetch() {
       "$repository/${group//.//}/$artifact/$version/$file"
     mv "$path.part" "$path"
   fi
-  if ! echo "$sha  $path" | sha256sum -c --status; then
+  local ok=0
+  if command -v shasum >/dev/null 2>&1; then
+    echo "$sha  $path" | shasum -a 256 -c --status || ok=1
+  else
+    echo "$sha  $path" | sha256sum -c --status || ok=1
+  fi
+  if [[ "$ok" != 0 ]]; then
     echo "checksum mismatch: $path" >&2
     rm -f "$path"
     return 1
@@ -73,6 +79,14 @@ jar() {
 }
 ep_rules="$(jar errorprone)"
 detekt_rules="$(jar detekt)"
+
+# API stubs for optional libraries (e.g. TruffleData) referenced by fixtures across Java and Kotlin.
+stubs="$work/stubs"
+mkdir -p "$stubs"
+if [[ -d "$tests/stubs" ]]; then
+  "${bin}javac" -proc:none -cp "$truffle" -d "$stubs" $(find "$tests/stubs" -name '*.java' | sort)
+fi
+truffle_with_stubs="$truffle:$stubs"
 
 
 # Expected findings: "<file>:<line>:<rule>" for each marker under <base>/<dir> (base defaults to tests/).
@@ -118,7 +132,7 @@ run_errorprone() {
     "${bin}javac" "${exports[@]}" -XDcompilePolicy=simple --should-stop=ifError=FLOW \
       -processorpath "$errorprone:$dataflow:$ep_rules" \
       "-Xplugin:ErrorProne $checks -XepOpt:Trufflecheck:Policy=$policy $extra" \
-      -proc:none -cp "$truffle" -d "$out/classes" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
+      -proc:none -cp "$truffle_with_stubs" -d "$out/classes" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
       >"$out/log" 2>&1 || true
   )
   # Suggestion-level findings (a severity a rule sets per finding) print as notes.
@@ -155,7 +169,7 @@ done <"$root/profiles/jvm/errorprone.args"
   "${bin}javac" "${exports[@]}" -XDcompilePolicy=simple --should-stop=ifError=FLOW \
     -processorpath "$errorprone:$dataflow:$nullaway:$ep_rules" \
     "-Xplugin:ErrorProne ${profile[*]} -XepOpt:Trufflecheck:Policy=$tests/policy.properties" \
-    -proc:none -cp "$truffle:$jspecify" -d "$work/profile" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
+    -proc:none -cp "$truffle_with_stubs:$jspecify" -d "$work/profile" -Xmaxerrs 1000 $(find java -name '*.java' | sort) \
     >"$work/profile.log" 2>&1 || true
 )
 if grep -qiE 'InvalidCommandLineOption|unknown check|invalid flag|error: plug-in not found|An exception has occurred' "$work/profile.log"; then
@@ -180,7 +194,7 @@ run_detekt() {
       --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
       -jar "$detekt" --analysis-mode full --base-path "$base" \
       --config "$config" --plugins "$detekt_rules" \
-      --input kotlin --classpath "$truffle:$stdlib" --jvm-target 21 \
+      --input kotlin --classpath "$truffle_with_stubs:$stdlib" --jvm-target 21 \
       --report "sarif:$out/detekt.sarif" >"$out/log" 2>&1 || true
   )
   if [[ ! -f "$out/detekt.sarif" ]]; then
